@@ -58,6 +58,16 @@ module.exports = {
         sm: "4px",
         md: "6px",
         lg: "8px",
+        xl: "12px",
+      },
+      fontSize: {
+        meta: ["11px", { lineHeight: "16px", fontWeight: "500" }],
+        "table-sub": ["12px", { lineHeight: "16px" }],
+        base: ["13px", { lineHeight: "18px" }],
+        section: ["14px", { lineHeight: "20px", letterSpacing: "-0.005em", fontWeight: "600" }],
+        page: ["16px", { lineHeight: "22px", letterSpacing: "-0.005em", fontWeight: "600" }],
+        kpi: ["20px", { lineHeight: "26px", letterSpacing: "-0.01em", fontWeight: "600" }],
+        "major-timer": ["28px", { lineHeight: "32px", letterSpacing: "-0.02em", fontWeight: "600" }],
       },
       transitionDuration: {
         fast: "120ms",

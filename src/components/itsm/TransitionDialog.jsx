@@ -1,0 +1,243 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import { AlertTriangle, CheckCircle2, PauseCircle } from "lucide-react";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { Input, Textarea } from "@/components/ui/input";
+import { Checkbox } from "@/components/ui/primitives";
+import { getMissingResolveFields } from "@/lib/rules/stateMachine";
+import { ON_HOLD_REASONS, RESOLUTION_CODES } from "@/data/services";
+
+/**
+ * State-transition modal enforcing business rules:
+ * - On Hold: reason required (+ optional On-hold until)
+ * - Resolve: mandatory fields checklist + parent->child sync option
+ * - Reopen / Cancel: reason required
+ */
+export function TransitionDialog({
+  open,
+  onOpenChange,
+  incident,
+  targetState,
+  onConfirm,
+  onJumpToField,
+  loading = false,
+}) {
+  const [onHoldReason, setOnHoldReason] = useState(ON_HOLD_REASONS[0]);
+  const [onHoldUntil, setOnHoldUntil] = useState("");
+  const [reason, setReason] = useState("");
+  const [resolutionCode, setResolutionCode] = useState(incident?.resolutionCode || "Fixed");
+  const [resolutionNotes, setResolutionNotes] = useState(incident?.resolutionNotes || "");
+  const [resolveChildren, setResolveChildren] = useState(true);
+
+  useEffect(() => {
+    if (open && incident) {
+      setOnHoldReason(incident.onHoldReason || ON_HOLD_REASONS[0]);
+      setResolutionCode(incident.resolutionCode || "Fixed");
+      setResolutionNotes(incident.resolutionNotes || "");
+      setReason("");
+      setResolveChildren(true);
+    }
+  }, [open, incident, targetState]);
+
+  if (!incident || !targetState) return null;
+
+  const missingForResolve =
+    targetState === "Resolved"
+      ? getMissingResolveFields(incident, { resolutionCode, resolutionNotes })
+      : [];
+
+  const needsReason = targetState === "Reopened" || targetState === "Cancelled";
+  const canSubmit =
+    !loading &&
+    (targetState !== "Resolved" || missingForResolve.length === 0) &&
+    (!needsReason || reason.trim().length > 0) &&
+    (targetState !== "On Hold" || Boolean(onHoldReason));
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    if (!canSubmit) return;
+    onConfirm?.({
+      targetState,
+      onHoldReason,
+      onHoldUntil: onHoldUntil || null,
+      reason: reason.trim() || onHoldReason,
+      resolutionCode,
+      resolutionNotes,
+      resolveChildren: Boolean(resolveChildren && incident.childIds?.length),
+    });
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>
+            Move {incident.id} to {targetState}
+          </DialogTitle>
+          <DialogDescription>
+            {targetState === "On Hold" && "SLA clock will pause while the incident is On Hold."}
+            {targetState === "Resolved" && "SLA clock stops on resolution. Auto-close timer starts."}
+            {targetState === "Reopened" && "Original SLA history is preserved. Reopen count will increment."}
+            {targetState === "Cancelled" && "Cancelled incidents cannot be reopened."}
+          </DialogDescription>
+        </DialogHeader>
+
+        <form onSubmit={handleSubmit} className="space-y-3.5 text-[13px]">
+          {targetState === "On Hold" && (
+            <>
+              <div className="flex items-center gap-2 rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-xs text-warning">
+                <PauseCircle className="h-4 w-4 shrink-0" />
+                <span>SLA clock pauses until resumed or caller replies.</span>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-text-muted mb-1">
+                  On-hold reason <span className="text-danger">*</span>
+                </label>
+                <select
+                  value={onHoldReason}
+                  onChange={(e) => setOnHoldReason(e.target.value)}
+                  className="h-8 w-full rounded-md border border-border bg-surface px-2.5 text-[13px] text-text"
+                >
+                  {ON_HOLD_REASONS.map((r) => (
+                    <option key={r} value={r}>
+                      {r}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-text-muted mb-1">
+                  Auto-resume at (optional)
+                </label>
+                <Input
+                  type="datetime-local"
+                  value={onHoldUntil}
+                  onChange={(e) => setOnHoldUntil(e.target.value)}
+                />
+              </div>
+            </>
+          )}
+
+          {targetState === "Resolved" && (
+            <>
+              <div className="flex items-center gap-2 rounded-md border border-success-border bg-success-bg px-3 py-2 text-xs text-success">
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+                <span>SLA clock stops when resolved.</span>
+              </div>
+
+              {missingForResolve.some(
+                (m) => m.field === "businessServiceId" || m.field === "ciId"
+              ) && (
+                <div className="rounded-md border border-danger-border bg-danger-bg p-2.5 text-xs text-danger space-y-1">
+                  <div className="font-semibold flex items-center gap-1.5">
+                    <AlertTriangle className="h-3.5 w-3.5" />
+                    Missing required classification fields:
+                  </div>
+                  <ul className="list-disc pl-5 space-y-0.5">
+                    {missingForResolve
+                      .filter((m) => m.field === "businessServiceId" || m.field === "ciId")
+                      .map((m) => (
+                        <li key={m.field}>
+                          {m.label}{" "}
+                          {onJumpToField && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onOpenChange(false);
+                                onJumpToField(m.field);
+                              }}
+                              className="underline font-medium ml-1 cursor-pointer"
+                            >
+                              Jump to field
+                            </button>
+                          )}
+                        </li>
+                      ))}
+                  </ul>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-medium text-text-muted mb-1">
+                  Resolution code <span className="text-danger">*</span>
+                </label>
+                <select
+                  value={resolutionCode}
+                  onChange={(e) => setResolutionCode(e.target.value)}
+                  className="h-8 w-full rounded-md border border-border bg-surface px-2.5 text-[13px] text-text"
+                >
+                  {RESOLUTION_CODES.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-text-muted mb-1">
+                  Resolution notes <span className="text-danger">*</span>
+                </label>
+                <Textarea
+                  value={resolutionNotes}
+                  onChange={(e) => setResolutionNotes(e.target.value)}
+                  placeholder="Describe the root fix or workaround applied…"
+                  rows={3}
+                />
+              </div>
+
+              {incident.childIds?.length > 0 && (
+                <label className="flex items-start gap-2 rounded-md border border-border bg-surface-2 p-2.5 cursor-pointer">
+                  <Checkbox
+                    checked={resolveChildren}
+                    onCheckedChange={(v) => setResolveChildren(Boolean(v))}
+                    className="mt-0.5"
+                  />
+                  <span className="text-xs text-text">
+                    Also resolve{" "}
+                    <strong className="font-semibold tabular-nums">
+                      {incident.childCount || incident.childIds.length} child incidents
+                    </strong>{" "}
+                    and copy these resolution notes.
+                  </span>
+                </label>
+              )}
+            </>
+          )}
+
+          {needsReason && (
+            <div>
+              <label className="block text-xs font-medium text-text-muted mb-1">
+                Reason for {targetState.toLowerCase()} <span className="text-danger">*</span>
+              </label>
+              <Textarea
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                placeholder={`Explain why ${incident.id} is being ${targetState.toLowerCase()}…`}
+                rows={3}
+              />
+            </div>
+          )}
+
+          <DialogFooter>
+            <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" disabled={!canSubmit}>
+              {loading ? "Updating…" : `Confirm ${targetState}`}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}

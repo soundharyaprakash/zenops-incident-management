@@ -1,0 +1,124 @@
+"use client";
+
+import React, { useMemo } from "react";
+import { ReactFlow, Background, MarkerType } from "@xyflow/react";
+import "@xyflow/react/dist/style.css";
+import { CI_MAP } from "@/data/cis";
+
+/**
+ * Mini CI Dependency Graph (1 hop upstream + current CI + 1 hop downstream).
+ * Affected CI node is tinted red.
+ * @param {{ ciId: string, height?: number }} props
+ */
+export function MiniDependencyGraph({ ciId, height = 210 }) {
+  const ci = CI_MAP[ciId];
+
+  const { nodes, edges } = useMemo(() => {
+    if (!ci) return { nodes: [], edges: [] };
+
+    const ups = (ci.upstreamIds || []).map((id) => CI_MAP[id]).filter(Boolean);
+    const downs = (ci.downstreamIds || []).map((id) => CI_MAP[id]).filter(Boolean);
+
+    const n = [];
+    const e = [];
+
+    ups.forEach((u, idx) => {
+      n.push({
+        id: u.id,
+        position: { x: 10, y: idx * 54 + 10 },
+        data: { label: `${u.name}` },
+        style: {
+          fontSize: "10px",
+          fontFamily: "var(--font-jetbrains-mono)",
+          padding: "5px 8px",
+          borderRadius: "6px",
+          background: "var(--surface)",
+          color: "var(--text)",
+          border: "1px solid var(--border)",
+          width: 135,
+        },
+      });
+      e.push({
+        id: `${u.id}-${ci.id}`,
+        source: u.id,
+        target: ci.id,
+        markerEnd: { type: MarkerType.ArrowClosed, width: 12, height: 12 },
+        style: { stroke: "var(--text-muted)" },
+      });
+    });
+
+    n.push({
+      id: ci.id,
+      position: { x: 175, y: Math.max(10, ((Math.max(ups.length, downs.length) - 1) * 54) / 2 + 10) },
+      data: { label: `● ${ci.name}` },
+      style: {
+        fontSize: "10px",
+        fontWeight: 600,
+        fontFamily: "var(--font-jetbrains-mono)",
+        padding: "6px 9px",
+        borderRadius: "6px",
+        background: "var(--danger-bg)",
+        color: "var(--danger)",
+        border: "1.5px solid var(--danger)",
+        width: 150,
+      },
+    });
+
+    downs.forEach((d, idx) => {
+      n.push({
+        id: d.id,
+        position: { x: 355, y: idx * 54 + 10 },
+        data: { label: `${d.name}` },
+        style: {
+          fontSize: "10px",
+          fontFamily: "var(--font-jetbrains-mono)",
+          padding: "5px 8px",
+          borderRadius: "6px",
+          background: "var(--surface)",
+          color: "var(--text)",
+          border: "1px solid var(--border)",
+          width: 135,
+        },
+      });
+      e.push({
+        id: `${ci.id}-${d.id}`,
+        source: ci.id,
+        target: d.id,
+        markerEnd: { type: MarkerType.ArrowClosed, width: 12, height: 12 },
+        style: { stroke: "var(--danger)" },
+      });
+    });
+
+    return { nodes: n, edges: e };
+  }, [ci]);
+
+  if (!ci) {
+    return (
+      <div className="rounded-md border border-dashed border-border p-4 text-center text-xs text-text-muted">
+        No Configuration Item linked.
+      </div>
+    );
+  }
+
+  return (
+    <div
+      style={{ height }}
+      className="w-full rounded-md border border-border bg-surface-2 overflow-hidden"
+    >
+      <ReactFlow
+        nodes={nodes}
+        edges={edges}
+        fitView
+        fitViewOptions={{ padding: 0.25 }}
+        nodesDraggable={false}
+        nodesConnectable={false}
+        elementsSelectable={false}
+        panOnDrag
+        zoomOnScroll={false}
+        proOptions={{ hideAttribution: true }}
+      >
+        <Background gap={16} size={1} color="var(--border)" />
+      </ReactFlow>
+    </div>
+  );
+}

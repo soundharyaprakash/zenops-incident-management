@@ -1,24 +1,27 @@
 "use client";
 
 import React from "react";
-import { Lock, Mail } from "lucide-react";
+import { Lock, Mail, Link2 } from "lucide-react";
 import { UserChip } from "./UserChip";
-import { formatRelativeTime, formatExactTime, cn } from "@/utils";
+import { useTimezone } from "@/components/providers/TimezoneProvider";
+import { copyToClipboard, formatRelativeTime, cn } from "@/utils";
 
 /**
- * Single journal timeline entry (Work note = internal, Comment = public).
+ * Single journal timeline entry (Work note = internal, Comment = public) with permalink.
  * @param {{ entry: object }} props
  */
 export function JournalEntry({ entry }) {
+  const { formatDateTime } = useTimezone();
   const isWorkNote = entry.type === "work_note";
 
   return (
     <div
+      id={entry.id}
       className={cn(
-        "rounded-lg border p-3 text-[13px]",
+        "rounded-lg border p-3 text-[13px] scroll-mt-24",
         isWorkNote
           ? "border-warning-border bg-warning-bg/40"
-          : "border-border bg-surface"
+          : "border-info-border/50 bg-info-bg/20"
       )}
     >
       <div className="flex items-center justify-between gap-2 mb-1.5">
@@ -44,13 +47,28 @@ export function JournalEntry({ entry }) {
           </span>
         </div>
 
-        <time
-          dateTime={entry.createdAt}
-          title={formatExactTime(entry.createdAt)}
-          className="text-[11px] text-text-muted shrink-0 tabular-nums"
-        >
-          {formatRelativeTime(entry.createdAt)}
-        </time>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <time
+            dateTime={entry.createdAt}
+            title={formatDateTime(entry.createdAt, { includeAbbreviation: true })}
+            className="text-meta text-text-muted tabular-nums"
+          >
+            {formatRelativeTime(entry.createdAt)}
+          </time>
+          <button
+            type="button"
+            title="Copy permalink to entry"
+            onClick={() => {
+              if (typeof window !== "undefined") {
+                copyToClipboard(`${window.location.href.split("#")[0]}#${entry.id}`);
+              }
+            }}
+            className="rounded p-0.5 text-text-muted hover:text-text cursor-pointer"
+            aria-label="Copy entry permalink"
+          >
+            <Link2 className="h-3 w-3" />
+          </button>
+        </div>
       </div>
 
       <p className="whitespace-pre-wrap text-text leading-relaxed">{entry.body}</p>

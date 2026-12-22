@@ -57,8 +57,11 @@ import { AuditTimeline } from "@/components/itsm/AuditTimeline";
 import { MiniDependencyGraph } from "@/components/itsm/MiniDependencyGraph";
 import { WorkspaceSkeleton } from "@/components/itsm/Skeletons";
 import { EmptyState } from "@/components/itsm/EmptyState";
+import { OutOfScopeNotice } from "@/components/itsm/OutOfScopeNotice";
 import { useIncidentStore } from "@/store/useIncidentStore";
+import { usePermission } from "@/lib/rbac";
 import { useTicker } from "@/components/providers/TickerProvider";
+import { useTimezone } from "@/components/providers/TimezoneProvider";
 import {
   addJournalEntry,
   createIncident,
@@ -74,20 +77,31 @@ import { BUSINESS_SERVICES, RESOLUTION_CODES } from "@/data/services";
 import { CI_MAP, CIS } from "@/data/cis";
 import { KNOWLEDGE_ARTICLES } from "@/data/knowledge";
 import { MONITORING_ALERTS } from "@/data/alerts";
-import { copyToClipboard, formatExactTime, formatRelativeTime, cn } from "@/utils";
+import { copyToClipboard, formatRelativeTime, cn } from "@/utils";
 
 export default function IncidentWorkspacePage() {
   const { id } = useParams();
   const router = useRouter();
   const nowMs = useTicker();
+  const { formatDateTime } = useTimezone();
 
   const incidents = useIncidentStore((s) => s.incidents);
   const settings = useIncidentStore((s) => s.settings);
   const currentUserId = useIncidentStore((s) => s.currentUserId);
   const pushToast = useIncidentStore((s) => s.pushToast);
+  const recordRecentIncident = useIncidentStore((s) => s.recordRecentIncident);
+  const canPromoteMajor = usePermission("incident:promote_major");
+  const canCancel = usePermission("incident:cancel");
 
   const [mounted, setMounted] = useState(false);
-  useEffect(() => setMounted(true), []);
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => {
+    setMounted(true);
+    if (id) recordRecentIncident(id);
+    const onScroll = () => setScrolled(window.scrollY > 140);
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, [id, recordRecentIncident]);
 
   const incident = useMemo(
     () => incidents.find((i) => i.id === id) || null,
@@ -191,7 +205,31 @@ export default function IncidentWorkspacePage() {
 
   return (
     <div className="space-y-4">
-      {/* Sticky Header Region */}
+      {/* Scroll-Compacted 1-Row Sticky Bar */}
+      {scrolled && (
+        <div className="sticky top-14 z-20 -mx-4 md:-mx-6 px-4 md:px-6 py-2 bg-surface/95 backdrop-blur-sm border-b border-border flex items-center justify-between gap-3 no-print">
+          <div className="flex items-center gap-2 min-w-0">
+            <RecordId id={incident.id} />
+            <PriorityBadge priority={incident.priority} compact />
+            <StateBadge state={incident.state} variant="dot" />
+            <span className="truncate text-section font-semibold text-text">
+              {incident.shortDescription}
+            </span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <SlaTimer sla={incident.slaResolution} compact showBar={false} className="min-w-0" />
+            {primaryAction && (
+              <Button size="xs" variant="primary" onClick={() => handleStateClick(primaryAction.targetState)}>
+                {primaryAction.label}
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+
+      <OutOfScopeNotice record={incident} />
+
+      {/* Full Header Region */}
       <div className="rounded-lg border border-border bg-surface p-4 space-y-3">
         {/* Row 1 */}
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -304,8 +342,12 @@ export default function IncidentWorkspacePage() {
                   </DropdownMenuItem>
                 )}
                 {!incident.isMajor && (
-                  <DropdownMenuItem onClick={() => setPromoteOpen(true)}>
-                    <Flame className="h-3.5 w-3.5 text-danger" /> Promote to Major
+                  <DropdownMenuItem
+                    disabled={!canPromoteMajor}
+                    onClick={() => canPromoteMajor && setPromoteOpen(true)}
+                  >
+                    <Flame className="h-3.5 w-3.5 text-danger" />
+                    {canPromoteMajor ? "Promote to Major" : "Promote to Major (Manager role)"}
                   </DropdownMenuItem>
                 )}
                 {incident.isMajor && (
@@ -341,10 +383,11 @@ export default function IncidentWorkspacePage() {
                   <>
                     <DropdownMenuSeparator />
                     <DropdownMenuItem
-                      onClick={() => handleStateClick("Cancelled")}
+                      disabled={!canCancel}
+                      onClick={() => canCancel && handleStateClick("Cancelled")}
                       className="text-danger"
                     >
-                      Cancel incident
+                      {canCancel ? "Cancel incident" : "Cancel incident (Manager role)"}
                     </DropdownMenuItem>
                   </>
                 )}
@@ -547,7 +590,7 @@ export default function IncidentWorkspacePage() {
             </div>
             <div className="flex justify-between">
               <span className="text-text-muted">Opened</span>
-              <span className="tabular-nums" title={formatExactTime(incident.openedAt)}>
+              <span className="tabular-nums" title={formatDateTime(incident.openedAt, { includeAbbreviation: true })}>
                 {formatRelativeTime(incident.openedAt)}
               </span>
             </div>
@@ -789,7 +832,7 @@ export default function IncidentWorkspacePage() {
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-2 border-t border-border text-[11px]">
                       <div>
                         <span className="text-text-muted">Started:</span>{" "}
-                        {formatExactTime(sla.startedAt)}
+                        <span suppressHydrationWarning>{formatDateTime(sla.startedAt, { includeAbbreviation: true })}</span>
                       </div>
                       <div>
                         <span className="text-text-muted">Escalation 75%:</span>{" "}
@@ -806,7 +849,7 @@ export default function IncidentWorkspacePage() {
             </TabsContent>
 
             <TabsContent value="audit">
-              <AuditTimeline audit={incident.audit || []} />
+              <AuditTimeline audit={incident.audit || []} recordId={incident.id} />
             </TabsContent>
           </Tabs>
         </section>

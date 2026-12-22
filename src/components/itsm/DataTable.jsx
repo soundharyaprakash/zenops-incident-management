@@ -18,8 +18,74 @@ const DENSITY_HEIGHT = {
   comfortable: 52,
 };
 
+const MemoTableRow = React.memo(function MemoTableRow({
+  row,
+  rowHeight,
+  isSelected,
+  isFocused,
+  onRowClick,
+  onRowHover,
+  extraClassName,
+  pinnedIds,
+}) {
+  return (
+    <tr
+      style={{ height: rowHeight }}
+      onClick={() => onRowClick?.(row.original)}
+      onMouseEnter={() => onRowHover?.(row.original)}
+      className={cn(
+        "group transition-colors duration-fast cursor-pointer",
+        isSelected
+          ? "bg-selected border-l-2 border-l-brand-500"
+          : isFocused
+          ? "bg-raised ring-1 ring-inset ring-brand-500/50"
+          : "bg-surface hover:bg-sunken dark:hover:bg-raised",
+        extraClassName
+      )}
+    >
+      {row.getVisibleCells().map((cell, cellIdx) => {
+        const allCells = row.getVisibleCells();
+        const isPinned = pinnedIds?.includes(cell.column.id);
+        let leftOffset = 0;
+        let isLastPinned = false;
+        if (isPinned) {
+          for (let i = 0; i < cellIdx; i++) {
+            if (pinnedIds.includes(allCells[i].column.id)) {
+              leftOffset += allCells[i].column.getSize();
+            }
+          }
+          isLastPinned = !allCells.slice(cellIdx + 1).some((c) => pinnedIds.includes(c.column.id));
+        }
+        return (
+          <td
+            key={cell.id}
+            style={{
+              width: cell.column.getSize(),
+              minWidth: cell.column.getSize(),
+              ...(isPinned ? { left: leftOffset } : {}),
+            }}
+            className={cn(
+              "px-3 py-1 align-middle whitespace-nowrap",
+              isPinned &&
+                (isSelected
+                  ? "sticky z-[3] bg-selected"
+                  : isFocused
+                  ? "sticky z-[3] bg-raised"
+                  : "sticky z-[3] bg-surface group-hover:bg-sunken dark:group-hover:bg-raised"),
+              isLastPinned && "border-r border-border"
+            )}
+          >
+            {flexRender(cell.column.columnDef.cell, cell.getContext())}
+          </td>
+        );
+      })}
+    </tr>
+  );
+});
+
 /**
  * Virtualized enterprise DataTable using @tanstack/react-table + @tanstack/react-virtual.
+ * Supports column resizing, pinned columns, memoized rows, and density modes.
  */
 export function DataTable({
   data = [],
@@ -29,6 +95,9 @@ export function DataTable({
   onRowSelectionChange,
   columnVisibility = {},
   onColumnVisibilityChange,
+  columnOrder = [],
+  onColumnOrderChange,
+  pinnedColumnIds = ["priority", "id"],
   focusedIndex = -1,
   onRowClick,
   onRowHover,
@@ -38,6 +107,7 @@ export function DataTable({
   maxHeight = "calc(100vh - 280px)",
 }) {
   const [sorting, setSorting] = useState([]);
+  const [columnSizing, setColumnSizing] = useState({});
   const parentRef = useRef(null);
 
   const memoCols = useMemo(() => columns, [columns]);
@@ -49,11 +119,17 @@ export function DataTable({
       sorting,
       rowSelection,
       columnVisibility,
+      columnSizing,
+      ...(columnOrder.length ? { columnOrder } : {}),
     },
     enableRowSelection: true,
+    enableColumnResizing: true,
+    columnResizeMode: "onChange",
     onSortingChange: setSorting,
     onRowSelectionChange,
     onColumnVisibilityChange,
+    onColumnOrderChange,
+    onColumnSizingChange: setColumnSizing,
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
     getRowId: (row) => row.id,
@@ -85,20 +161,41 @@ export function DataTable({
     <div
       ref={parentRef}
       style={{ maxHeight }}
-      className="relative overflow-auto rounded-lg border border-border bg-surface"
+      className="relative overflow-auto rounded-card border border-border bg-surface shadow-card"
     >
-      <table className="w-full border-collapse text-left text-[13px]">
-        <thead className="sticky top-0 z-10 bg-surface-2 border-b border-border">
+      <table className="w-full min-w-max border-collapse text-left text-[13px]">
+        <thead className="sticky top-0 z-10 bg-sunken border-b border-border">
           {table.getHeaderGroups().map((hg) => (
             <tr key={hg.id}>
-              {hg.headers.map((header) => {
+              {hg.headers.map((header, hIdx) => {
                 const canSort = header.column.getCanSort();
                 const sorted = header.column.getIsSorted();
+                const isPinnedHeader = pinnedColumnIds?.includes(header.column.id);
+                let headerLeft = 0;
+                let isLastPinnedHeader = false;
+                if (isPinnedHeader) {
+                  for (let i = 0; i < hIdx; i++) {
+                    if (pinnedColumnIds.includes(hg.headers[i].column.id)) {
+                      headerLeft += hg.headers[i].getSize();
+                    }
+                  }
+                  isLastPinnedHeader = !hg.headers
+                    .slice(hIdx + 1)
+                    .some((h) => pinnedColumnIds.includes(h.column.id));
+                }
                 return (
                   <th
                     key={header.id}
-                    style={{ width: header.getSize() }}
-                    className="h-9 px-3 text-[11px] font-semibold uppercase tracking-wider text-text-muted select-none whitespace-nowrap"
+                    style={{
+                      width: header.getSize(),
+                      minWidth: header.getSize(),
+                      ...(isPinnedHeader ? { left: headerLeft } : {}),
+                    }}
+                    className={cn(
+                      "relative h-9 px-3 text-meta font-semibold uppercase tracking-wider text-text-muted select-none whitespace-nowrap group bg-sunken",
+                      isPinnedHeader && "sticky z-20",
+                      isLastPinnedHeader && "border-r border-border"
+                    )}
                   >
                     {header.isPlaceholder ? null : canSort ? (
                       <button
@@ -118,6 +215,15 @@ export function DataTable({
                     ) : (
                       flexRender(header.column.columnDef.header, header.getContext())
                     )}
+
+                    {header.column.getCanResize() && (
+                      <div
+                        onMouseDown={header.getResizeHandler()}
+                        onTouchStart={header.getResizeHandler()}
+                        className="absolute right-0 top-1.5 bottom-1.5 w-1 cursor-col-resize rounded hover:bg-primary/60 opacity-0 group-hover:opacity-100"
+                        title="Drag to resize column"
+                      />
+                    )}
                   </th>
                 );
               })}
@@ -134,35 +240,18 @@ export function DataTable({
 
           {virtualRows.map((vRow) => {
             const row = rows[vRow.index];
-            const isSelected = row.getIsSelected();
-            const isFocused = vRow.index === focusedIndex;
-
             return (
-              <tr
+              <MemoTableRow
                 key={row.id}
-                data-index={vRow.index}
-                style={{ height: rowHeight }}
-                onClick={() => onRowClick?.(row.original)}
-                onMouseEnter={() => onRowHover?.(row.original)}
-                className={cn(
-                  "transition-colors duration-fast cursor-pointer",
-                  isSelected
-                    ? "bg-surface-3"
-                    : isFocused
-                    ? "bg-surface-2 ring-1 ring-inset ring-primary/50"
-                    : "hover:bg-surface-2/70",
-                  getRowClassName?.(row.original)
-                )}
-              >
-                {row.getVisibleCells().map((cell) => (
-                  <td
-                    key={cell.id}
-                    className="px-3 py-1 align-middle whitespace-nowrap"
-                  >
-                    {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                  </td>
-                ))}
-              </tr>
+                row={row}
+                rowHeight={rowHeight}
+                isSelected={row.getIsSelected()}
+                isFocused={vRow.index === focusedIndex}
+                onRowClick={onRowClick}
+                onRowHover={onRowHover}
+                extraClassName={getRowClassName?.(row.original)}
+                pinnedIds={pinnedColumnIds}
+              />
             );
           })}
 

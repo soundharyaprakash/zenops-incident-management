@@ -15,7 +15,7 @@ export function DialogContent({ className, children, showClose = true, ...props 
       <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[1px]" />
       <DialogPrimitive.Content
         className={cn(
-          "fixed left-1/2 top-1/2 z-50 w-full max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-xl border border-border bg-surface p-5 text-text shadow-xl",
+          "fixed left-1/2 top-1/2 z-50 w-full max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-card border border-border dark:ring-1 dark:ring-white/10 bg-[var(--overlay)] p-5 text-text-default shadow-dropdown animate-scale-in",
           className
         )}
         {...props}

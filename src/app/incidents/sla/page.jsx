@@ -9,13 +9,16 @@ import { SlaTimer } from "@/components/itsm/SlaTimer";
 import { RecordId } from "@/components/itsm/RecordId";
 import { UserChip } from "@/components/itsm/UserChip";
 import { useIncidentStore } from "@/store/useIncidentStore";
+import { useLocationFilter } from "@/components/providers/LocationProvider";
+import { ScopeEmptyState } from "@/components/itsm/ScopeEmptyState";
+import { IncidentMobileCard } from "@/components/itsm/IncidentMobileCard";
 import { useTicker } from "@/components/providers/TickerProvider";
 import { computeSlaStatus } from "@/lib/rules/slaEngine";
 import { GROUP_MAP } from "@/data/groups";
 import { cn } from "@/utils";
 
 export default function SlaMonitorPage() {
-  const incidents = useIncidentStore((s) => s.incidents);
+  const { scopedIncidents: incidents, isScopeActive } = useLocationFilter();
   const slaDefinitions = useIncidentStore((s) => s.settings.slaDefinitions);
   const nowMs = useTicker();
 
@@ -82,8 +85,18 @@ export default function SlaMonitorPage() {
         })}
       </div>
 
-      {/* Live SLA Table */}
-      <div className="rounded-lg border border-border bg-surface overflow-x-auto">
+      {/* Live SLA Table (tablet/desktop) + Mobile Cards (< 768px) */}
+      {activeRows.length === 0 && isScopeActive ? (
+        <ScopeEmptyState entity="SLA records" />
+      ) : (
+        <>
+          <div className="md:hidden space-y-3">
+            {visible.slice(0, 40).map(({ incident }) => (
+              <IncidentMobileCard key={incident.id} incident={incident} nowMs={nowMs} />
+            ))}
+          </div>
+
+          <div className="hidden md:block rounded-lg border border-border bg-surface overflow-x-auto">
         <table className="w-full text-left text-[13px]">
           <thead className="bg-surface-2 border-b border-border text-[11px] font-semibold uppercase tracking-wider text-text-muted">
             <tr>
@@ -129,6 +142,8 @@ export default function SlaMonitorPage() {
           </tbody>
         </table>
       </div>
+        </>
+      )}
 
       {/* SLA Definitions & Escalation Rules */}
       <div className="rounded-lg border border-border bg-surface p-4 space-y-3">

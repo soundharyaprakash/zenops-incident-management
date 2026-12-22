@@ -2,16 +2,23 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { Activity, ChevronDown, ChevronRight, Sliders, X } from "lucide-react";
+import { Activity, ChevronDown, ChevronRight, Copy, Sliders, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CiChip } from "@/components/itsm/CiChip";
 import { EVENT_RULES, MONITORING_ALERTS } from "@/data/alerts";
 import { GROUP_MAP } from "@/data/groups";
-import { formatExactTime, cn } from "@/utils";
+import { useTimezone } from "@/components/providers/TimezoneProvider";
+import { useLocationFilter } from "@/components/providers/LocationProvider";
+import { ScopeEmptyState } from "@/components/itsm/ScopeEmptyState";
+import { copyToClipboard, cn } from "@/utils";
+import { useIncidentStore } from "@/store/useIncidentStore";
 
 export default function MonitoringAlertsPage() {
+  const { formatDateTime } = useTimezone();
+  const { scopedAlerts, isScopeActive } = useLocationFilter();
   const [expandedId, setExpandedId] = useState(null);
   const [rulesOpen, setRulesOpen] = useState(false);
+  const pushToast = useIncidentStore((s) => s.pushToast);
 
   return (
     <div className="space-y-4">
@@ -31,8 +38,11 @@ export default function MonitoringAlertsPage() {
         </Button>
       </div>
 
+      {scopedAlerts.length === 0 && isScopeActive ? (
+        <ScopeEmptyState entity="alerts" />
+      ) : (
       <div className="rounded-lg border border-border bg-surface divide-y divide-border">
-        {MONITORING_ALERTS.map((al) => {
+        {scopedAlerts.map((al) => {
           const expanded = expandedId === al.id;
           return (
             <div key={al.id} className="p-3.5 space-y-2 text-[13px]">
@@ -88,18 +98,33 @@ export default function MonitoringAlertsPage() {
                 <span>
                   <strong className="text-text">Auto-routing:</strong> {al.routingReason}
                 </span>
-                <span className="tabular-nums">{formatExactTime(al.receivedAt)}</span>
+                <span className="tabular-nums" suppressHydrationWarning>{formatDateTime(al.receivedAt, { includeAbbreviation: true })}</span>
               </div>
 
               {expanded && (
-                <pre className="ml-7 mt-2 rounded-md border border-border bg-surface-2 p-3 font-mono text-[11px] text-text overflow-x-auto">
-                  {JSON.stringify(al.rawPayload, null, 2)}
-                </pre>
+                <div className="ml-7 mt-2 relative rounded-md border border-border bg-surface-2 p-3">
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="secondary"
+                    className="absolute right-2 top-2"
+                    onClick={() => {
+                      copyToClipboard(JSON.stringify(al.rawPayload, null, 2));
+                      pushToast({ title: `Copied ${al.id} JSON payload`, variant: "success" });
+                    }}
+                  >
+                    <Copy className="h-3 w-3" /> Copy JSON
+                  </Button>
+                  <pre className="font-mono text-meta text-text overflow-x-auto pr-20">
+                    {JSON.stringify(al.rawPayload, null, 2)}
+                  </pre>
+                </div>
               )}
             </div>
           );
         })}
       </div>
+      )}
 
       {/* Event Rules Side Sheet */}
       {rulesOpen && (

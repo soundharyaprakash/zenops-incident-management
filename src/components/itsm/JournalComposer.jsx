@@ -84,10 +84,16 @@ export function JournalComposer({
       <Textarea
         value={body}
         onChange={(e) => setBody(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+            e.preventDefault();
+            handleSend(e);
+          }
+        }}
         placeholder={
           mode === "work_note"
-            ? "Add internal investigation notes, @mention teammates..."
-            : "Write a response to the caller..."
+            ? "Add internal investigation notes, @mention teammates… (⌘+Enter to post)"
+            : "Write a response to the caller… (⌘+Enter to send)"
         }
         rows={3}
         className="bg-surface"

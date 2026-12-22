@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useMemo } from "react";
-import { ReactFlow, Background, MarkerType } from "@xyflow/react";
+import { ReactFlow, Background, Controls, MarkerType } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { CI_MAP } from "@/data/cis";
 
@@ -101,24 +101,35 @@ export function MiniDependencyGraph({ ciId, height = 210 }) {
   }
 
   return (
-    <div
-      style={{ height }}
-      className="w-full rounded-md border border-border bg-surface-2 overflow-hidden"
-    >
-      <ReactFlow
-        nodes={nodes}
-        edges={edges}
-        fitView
-        fitViewOptions={{ padding: 0.25 }}
-        nodesDraggable={false}
-        nodesConnectable={false}
-        elementsSelectable={false}
-        panOnDrag
-        zoomOnScroll={false}
-        proOptions={{ hideAttribution: true }}
+    <div className="space-y-1.5">
+      <div
+        style={{ height }}
+        className="w-full rounded-md border border-border bg-surface-2 overflow-hidden"
       >
-        <Background gap={16} size={1} color="var(--border)" />
-      </ReactFlow>
+        <ReactFlow
+          nodes={nodes}
+          edges={edges}
+          fitView
+          fitViewOptions={{ padding: 0.25 }}
+          nodesDraggable={false}
+          nodesConnectable={false}
+          elementsSelectable={false}
+          panOnDrag
+          zoomOnScroll={false}
+          proOptions={{ hideAttribution: true }}
+        >
+          <Background gap={16} size={1} color="var(--border)" />
+          <Controls showInteractive={false} />
+        </ReactFlow>
+      </div>
+      <div className="flex items-center gap-3 text-meta text-text-muted px-0.5">
+        <span className="inline-flex items-center gap-1">
+          <span className="h-2 w-2 rounded-full bg-danger" /> Affected CI
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <span className="h-2 w-2 rounded-full border border-border bg-surface" /> Upstream / Downstream
+        </span>
+      </div>
     </div>
   );
 }

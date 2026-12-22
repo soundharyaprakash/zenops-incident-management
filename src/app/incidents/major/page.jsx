@@ -9,13 +9,14 @@ import { RecordId } from "@/components/itsm/RecordId";
 import { UserChip } from "@/components/itsm/UserChip";
 import { EmptyState } from "@/components/itsm/EmptyState";
 import { Button } from "@/components/ui/button";
-import { useIncidentStore } from "@/store/useIncidentStore";
+import { useLocationFilter } from "@/components/providers/LocationProvider";
+import { ScopeEmptyState } from "@/components/itsm/ScopeEmptyState";
 import { useTicker } from "@/components/providers/TickerProvider";
 import { formatDurationMs } from "@/lib/rules/slaEngine";
 import { SERVICE_MAP } from "@/data/services";
 
 export default function MajorIncidentsPage() {
-  const incidents = useIncidentStore((s) => s.incidents);
+  const { scopedIncidents: incidents, isScopeActive } = useLocationFilter();
   const nowMs = useTicker();
 
   const majors = useMemo(
@@ -38,11 +39,15 @@ export default function MajorIncidentsPage() {
       </div>
 
       {majors.length === 0 ? (
-        <EmptyState
-          icon={Flame}
-          title="No major incidents"
-          description="Promote any P1/P2 incident from its workspace to activate the Major Incident Command Center."
-        />
+        isScopeActive ? (
+          <ScopeEmptyState entity="major incidents" />
+        ) : (
+          <EmptyState
+            icon={Flame}
+            title="No major incidents"
+            description="Promote any P1/P2 incident from its workspace to activate the Major Incident Command Center."
+          />
+        )
       ) : (
         <div className="grid grid-cols-1 gap-3">
           {majors.map((mi) => {

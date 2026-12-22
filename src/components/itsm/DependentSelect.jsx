@@ -31,7 +31,7 @@ export function DependentSelect({
             onCategoryChange(nextCat);
             onSubcategoryChange(nextSubs[0] || "");
           }}
-          className="h-8 w-full rounded-md border border-border bg-surface px-2.5 text-[13px] text-text"
+          className="h-8 w-full rounded-input border border-border dark:ring-1 dark:ring-white/15 bg-sunken px-2.5 text-[13px] text-text"
         >
           <option value="" disabled>
             Select category…
@@ -52,7 +52,7 @@ export function DependentSelect({
           value={subcategory || ""}
           onChange={(e) => onSubcategoryChange(e.target.value)}
           disabled={!subcategories.length}
-          className="h-8 w-full rounded-md border border-border bg-surface px-2.5 text-[13px] text-text disabled:opacity-50"
+          className="h-8 w-full rounded-input border border-border dark:ring-1 dark:ring-white/15 bg-sunken px-2.5 text-[13px] text-text disabled:opacity-50"
         >
           <option value="" disabled>
             Select subcategory…

@@ -65,14 +65,39 @@ export function generateSeedIncidents(nowMs = Date.now()) {
     let state = stateCycle[idx % stateCycle.length];
     if (!assignee && state === "Assigned") state = "New";
 
-    const ageMinutes = 90 + idx * 145;
+    const isResolvedOrClosed = state === "Resolved" || state === "Closed" || state === "Cancelled";
+    const isPaused = state === "On Hold";
+
+    // Distribute open incidents across 0-5, 6-15, 16-30, and >30 days
+    const openAgeBuckets = [
+      90, 360, 1440, 4320,         // 0-5 days
+      8640, 14400, 20160,          // 6-15 days
+      24480, 31680, 40320,         // 16-30 days
+      46080, 54720,                // >30 days (32d, 38d)
+    ];
+    const ageMinutes = isResolvedOrClosed
+      ? 90 + idx * 145
+      : openAgeBuckets[idx % openAgeBuckets.length];
     const openedAt = minsAgo(ageMinutes, nowMs);
     const updatedAt = minsAgo(Math.max(5, Math.floor(ageMinutes / 4)), nowMs);
     const targetResMins = priority === 1 ? 240 : priority === 2 ? 480 : priority === 3 ? 1440 : 2880;
     const targetRespMins = priority === 1 ? 15 : priority === 2 ? 30 : priority === 3 ? 120 : 240;
 
-    const isResolvedOrClosed = state === "Resolved" || state === "Closed" || state === "Cancelled";
-    const isPaused = state === "On Hold";
+    // Keep SLA compliance ~85-95% while providing realistic At-risk & Breached items
+    let slaStartedAt = minsAgo(Math.min(ageMinutes, Math.floor(targetResMins * 0.45)), nowMs);
+    if (!isResolvedOrClosed && !isPaused) {
+      if (idx === 2) {
+        slaStartedAt = minsAgo(targetResMins - 18, nowMs); // Breaching in 18m
+      } else if (idx === 5) {
+        slaStartedAt = minsAgo(targetResMins - 80, nowMs); // Breaching in 1h 20m
+      } else if (idx === 14) {
+        slaStartedAt = minsAgo(targetResMins - 45, nowMs); // Breaching in 45m
+      } else if (idx === 9) {
+        slaStartedAt = minsAgo(targetResMins + 120, nowMs); // Breached by 2h
+      } else if (idx === 17) {
+        slaStartedAt = minsAgo(targetResMins + 35, nowMs); // Breached by 35m
+      }
+    }
 
     const inc = {
       id: padId(num),
@@ -145,7 +170,7 @@ export function generateSeedIncidents(nowMs = Date.now()) {
         name: `P${priority} Resolution${caller.isVip ? " (VIP)" : ""}`,
         type: "Resolution",
         targetMinutes: caller.isVip ? Math.floor(targetResMins * 0.7) : targetResMins,
-        startedAt: openedAt,
+        startedAt: slaStartedAt,
         pausedAt: isPaused ? minsAgo(30, nowMs) : null,
         pausedTotalMs: isPaused ? 15 * 60_000 : 0,
         isPaused,
@@ -1054,6 +1079,54 @@ export function generateSeedIncidents(nowMs = Date.now()) {
     ],
   });
 
+  // Enrich every incident with CI metadata, recent 7d changes, and estimated money at risk
+  const ciLookup = Object.fromEntries(CIS.map((c) => [c.id, c]));
+  const svcLookup = Object.fromEntries(BUSINESS_SERVICES.map((s) => [s.id, s]));
+  const sevenDaysAgoMs = nowMs - 7 * 86400_000;
+
+  const enriched = items.map((inc, idx) => {
+    const ci = ciLookup[inc.ciId];
+    const svc = svcLookup[inc.businessServiceId];
+    const baseChanges = (ci?.recentChanges || []).filter(
+      (c) => new Date(c.deployedAt).getTime() >= sevenDaysAgoMs
+    );
+    const fallbackChanges =
+      baseChanges.length > 0
+        ? baseChanges
+        : ci
+        ? [
+            {
+              id: `CHG-000${330 + (idx % 40)}`,
+              type: idx % 2 === 0 ? "Normal" : "Standard",
+              title: `${ci.name} config & patch verification`,
+              deployedAt: minsAgo(360 + (idx % 5) * 480, nowMs),
+            },
+          ]
+        : [];
+
+    const recentChanges = fallbackChanges.slice(0, 3).map((c, cIdx) => ({
+      id: c.id,
+      type: c.type || (cIdx === 0 ? "Emergency" : "Normal"),
+      title: c.title,
+      deployedAt: c.deployedAt,
+      href: `/incidents/${inc.id}?tab=related`,
+    }));
+
+    const hrsOpen = Math.min(8, Math.max(0.5, (nowMs - new Date(inc.openedAt).getTime()) / 3600_000));
+    const estimatedCostInr = Math.round(
+      (svc?.costPerHourInr || 50000) * (inc.priority === 1 ? hrsOpen : inc.priority === 2 ? hrsOpen * 0.4 : hrsOpen * 0.15)
+    );
+
+    return {
+      ...inc,
+      ciName: ci?.name || "—",
+      ciClass: ci?.class || "Unknown",
+      serviceId: inc.businessServiceId,
+      recentChanges,
+      estimatedCostInr,
+    };
+  });
+
   // Sort newest first by default
-  return items.sort((a, b) => new Date(b.openedAt).getTime() - new Date(a.openedAt).getTime());
+  return enriched.sort((a, b) => new Date(b.openedAt).getTime() - new Date(a.openedAt).getTime());
 }

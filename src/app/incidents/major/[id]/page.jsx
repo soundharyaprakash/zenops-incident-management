@@ -22,11 +22,12 @@ import { StateBadge } from "@/components/itsm/StateBadge";
 import { UserChip } from "@/components/itsm/UserChip";
 import { MiniDependencyGraph } from "@/components/itsm/MiniDependencyGraph";
 import { EmptyState } from "@/components/itsm/EmptyState";
+import { OutOfScopeNotice } from "@/components/itsm/OutOfScopeNotice";
 import { useIncidentStore } from "@/store/useIncidentStore";
 import { useTicker } from "@/components/providers/TickerProvider";
+import { useTimezone } from "@/components/providers/TimezoneProvider";
 import { sendMajorUpdate, updateIncident } from "@/services/incident-service";
 import { formatDurationMs } from "@/lib/rules/slaEngine";
-import { formatExactTime } from "@/utils";
 
 const TEMPLATES = {
   Initial: "We are investigating an active P1 disruption affecting this service. Engineering war room is engaged.",
@@ -37,6 +38,7 @@ const TEMPLATES = {
 export default function MajorIncidentCommandCenterPage() {
   const { id } = useParams();
   const nowMs = useTicker();
+  const { formatDateTime } = useTimezone();
 
   const incidents = useIncidentStore((s) => s.incidents);
   const pushToast = useIncidentStore((s) => s.pushToast);
@@ -69,6 +71,7 @@ export default function MajorIncidentCommandCenterPage() {
 
   return (
     <div className="space-y-4">
+      <OutOfScopeNotice record={mi} />
       {/* Red-accent Command Header */}
       <div className="rounded-lg border border-danger-border bg-surface p-4 border-t-4 border-t-danger space-y-3">
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -101,42 +104,53 @@ export default function MajorIncidentCommandCenterPage() {
         {/* Big Counters */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 pt-2 border-t border-border">
           <div className="rounded-md bg-surface-2 border border-border p-2.5">
-            <div className="text-[11px] text-text-muted">Elapsed Time</div>
-            <div className="text-xl font-mono font-semibold text-danger tabular-nums">
+            <div className="text-meta text-text-muted">Elapsed Time</div>
+            <div className="text-major-timer font-mono font-semibold text-danger tabular-nums">
               {formatDurationMs(elapsedMs)}
             </div>
           </div>
           <div className="rounded-md bg-surface-2 border border-border p-2.5">
-            <div className="text-[11px] text-text-muted">Next Update Due</div>
-            <div className="text-xl font-mono font-semibold text-warning tabular-nums">
+            <div className="text-meta text-text-muted">Next Update Due</div>
+            <div
+              className={`text-kpi font-mono font-semibold tabular-nums ${
+                nextUpdateMs < 5 * 60_000 ? "text-danger" : "text-warning"
+              }`}
+            >
               {formatDurationMs(nextUpdateMs)}
             </div>
           </div>
           <div className="rounded-md bg-surface-2 border border-border p-2.5">
-            <div className="text-[11px] text-text-muted">Users Affected</div>
-            <div className="text-xl font-mono font-semibold text-text tabular-nums flex items-center gap-1.5">
+            <div className="text-meta text-text-muted">Users Affected</div>
+            <div className="text-kpi font-mono font-semibold text-text tabular-nums flex items-center gap-1.5">
               <Users className="h-4 w-4 text-text-muted" /> {mi.usersAffected || 199}
             </div>
           </div>
-          <div className="rounded-md bg-surface-2 border border-border p-2.5 flex items-center justify-between">
-            <div>
-              <div className="text-[11px] text-text-muted">Status Page</div>
-              <div className="text-xs font-semibold flex items-center gap-1 mt-0.5">
-                <Globe className="h-3.5 w-3.5 text-primary" />
-                {mi.statusPagePublished ? "Published (Public)" : "Internal only"}
+          <div className="rounded-md bg-surface-2 border border-border p-2.5 flex flex-col justify-between gap-1.5">
+            <div className="flex items-center justify-between">
+              <div>
+                <div className="text-meta text-text-muted">Status Page</div>
+                <div className="text-secondary font-semibold flex items-center gap-1 mt-0.5">
+                  <Globe className="h-3.5 w-3.5 text-primary" />
+                  {mi.statusPagePublished ? "Published (Public)" : "Internal only"}
+                </div>
               </div>
+              <Switch
+                checked={Boolean(mi.statusPagePublished)}
+                onCheckedChange={(v) =>
+                  updateIncident(mi.id, { statusPagePublished: Boolean(v) }).then(() =>
+                    pushToast({
+                      title: v ? "Published to Status Page" : "Unpublished from Status Page",
+                      variant: "success",
+                    })
+                  )
+                }
+              />
             </div>
-            <Switch
-              checked={Boolean(mi.statusPagePublished)}
-              onCheckedChange={(v) =>
-                updateIncident(mi.id, { statusPagePublished: Boolean(v) }).then(() =>
-                  pushToast({
-                    title: v ? "Published to Status Page" : "Unpublished from Status Page",
-                    variant: "success",
-                  })
-                )
-              }
-            />
+            {mi.statusPagePublished && (
+              <div className="rounded border border-border bg-surface px-2 py-1 text-meta text-text-muted truncate">
+                Preview: Investigating disruption on {mi.shortDescription}
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -206,7 +220,7 @@ export default function MajorIncidentCommandCenterPage() {
                 <div key={c.id} className="rounded-md border border-border bg-surface-2 p-2.5 text-xs space-y-1">
                   <div className="flex items-center justify-between text-text-muted">
                     <span className="font-semibold text-text">{c.template} · {c.recipients}</span>
-                    <span className="tabular-nums">{formatExactTime(c.sentAt)}</span>
+                    <span className="tabular-nums" suppressHydrationWarning>{formatDateTime(c.sentAt, { includeAbbreviation: true })}</span>
                   </div>
                   <p className="text-text">{c.message}</p>
                 </div>

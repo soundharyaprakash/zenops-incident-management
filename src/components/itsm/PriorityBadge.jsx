@@ -66,7 +66,7 @@ export function PriorityBadge({ priority = 4, compact = false, className }) {
     <span
       style={cfg.style}
       className={cn(
-        "inline-flex items-center gap-1 rounded-[5px] border px-1.5 py-0.5 text-[11px] font-semibold leading-none whitespace-nowrap tabular-nums",
+        "inline-flex items-center gap-1 rounded-lozenge border px-1.5 py-0.5 text-[11px] font-semibold leading-none whitespace-nowrap tabular-nums",
         className
       )}
       title={`${meta.code} – ${meta.label}`}

@@ -25,7 +25,7 @@ export function SlaProgressBar({ percent = 0, status = "on_track", className }) 
   return (
     <div
       className={cn(
-        "h-1.5 w-full overflow-hidden rounded-full bg-surface-2 border border-border",
+        "h-1 w-full overflow-hidden rounded-full bg-surface-2",
         status === "paused" && "sla-paused-stripes",
         className
       )}
@@ -72,19 +72,21 @@ export function SlaTimer({ sla, compact = false, showBar = true, className }) {
 
   return (
     <div className={cn("flex flex-col gap-1 min-w-[110px]", className)}>
-      <div className={cn("inline-flex items-center gap-1 font-mono text-xs font-medium tabular-nums", textColor)}>
-        <Icon className="h-3 w-3 shrink-0" aria-hidden="true" />
-        <span className="truncate">
+      <div className={cn("inline-flex items-center gap-1 font-mono text-secondary font-medium tabular-nums", textColor)}>
+        <Icon className="h-3 w-3 shrink-0" strokeWidth={1.5} aria-hidden="true" />
+        <span className="truncate" suppressHydrationWarning>
           {info.status === "met"
             ? "SLA Met"
             : info.status === "paused"
             ? `Paused (${info.formattedRemaining})`
+            : info.isBreached
+            ? info.formattedRemaining.replace("Breached by ", "Breached ")
             : info.formattedRemaining}
         </span>
       </div>
       {showBar && <SlaProgressBar percent={info.percent} status={info.status} />}
       {!compact && (
-        <span className="text-[11px] text-text-muted tabular-nums">
+        <span className="text-[11px] text-text-muted tabular-nums" suppressHydrationWarning>
           {info.percent}% elapsed · {sla?.calendar || "IST 24x7"}
         </span>
       )}

@@ -14,7 +14,7 @@ export function DropdownMenuContent({ className, sideOffset = 4, align = "end", 
         sideOffset={sideOffset}
         align={align}
         className={cn(
-          "z-50 min-w-[180px] overflow-hidden rounded-md border border-border bg-surface p-1 text-text shadow-lg",
+          "z-50 min-w-[180px] overflow-hidden rounded-button border border-border dark:ring-1 dark:ring-white/10 bg-[var(--overlay)] p-1 text-text-default shadow-dropdown animate-scale-in",
           className
         )}
         {...props}

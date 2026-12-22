@@ -82,17 +82,36 @@ const STATE_CONFIG = {
 };
 
 /**
- * @param {{ state: string, className?: string }} props
+ * @param {{ state: string, variant?: "pill"|"dot", className?: string }} props
  */
-export function StateBadge({ state = "New", className }) {
+export function StateBadge({ state = "New", variant = "pill", className }) {
   const cfg = STATE_CONFIG[state] || STATE_CONFIG.New;
   const Icon = cfg.icon;
+
+  if (variant === "dot") {
+    return (
+      <span
+        className={cn(
+          "inline-flex items-center gap-1.5 text-secondary font-medium text-text whitespace-nowrap",
+          cfg.strike && "line-through text-text-muted",
+          className
+        )}
+      >
+        <span
+          className="h-2 w-2 rounded-full shrink-0"
+          style={{ backgroundColor: cfg.style.color }}
+          aria-hidden="true"
+        />
+        <span>{state}</span>
+      </span>
+    );
+  }
 
   return (
     <span
       style={cfg.style}
       className={cn(
-        "inline-flex items-center gap-1 rounded-[5px] border px-1.5 py-0.5 text-[11px] font-medium leading-none whitespace-nowrap",
+        "inline-flex items-center gap-1 rounded-lozenge border px-1.5 py-0.5 text-[11px] font-medium leading-none whitespace-nowrap",
         cfg.strike && "line-through",
         className
       )}

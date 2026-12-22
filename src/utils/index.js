@@ -31,7 +31,7 @@ export function formatRelativeTime(date) {
  * @param {string} [pattern]
  * @returns {string}
  */
-export function formatExactTime(date, pattern = "MMM d, yyyy HH:mm") {
+export function formatExactTime(date, pattern = "dd MMM yyyy, HH:mm") {
   if (!date) return "—";
   try {
     return format(new Date(date), pattern);

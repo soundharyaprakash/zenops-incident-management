@@ -17,6 +17,8 @@ import { CiChip } from "@/components/itsm/CiChip";
 import { SlaTimer } from "@/components/itsm/SlaTimer";
 import { TransitionDialog } from "@/components/itsm/TransitionDialog";
 import { useIncidentStore } from "@/store/useIncidentStore";
+import { useLocationFilter } from "@/components/providers/LocationProvider";
+import { ScopeEmptyState } from "@/components/itsm/ScopeEmptyState";
 import { transitionIncident } from "@/services/incident-service";
 import { canTransition } from "@/lib/rules/stateMachine";
 import { GROUP_MAP } from "@/data/groups";
@@ -24,7 +26,7 @@ import { cn } from "@/utils";
 
 const BOARD_COLUMNS = ["New", "Assigned", "In Progress", "On Hold", "Resolved"];
 
-function KanbanCard({ incident }) {
+function KanbanCard({ incident, compact = false }) {
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
     id: incident.id,
     data: { incident },
@@ -59,7 +61,7 @@ function KanbanCard({ incident }) {
 
       <div className="font-medium text-text line-clamp-2">{incident.shortDescription}</div>
 
-      {incident.ciId && <CiChip ciId={incident.ciId} showTrust={false} />}
+      {!compact && incident.ciId && <CiChip ciId={incident.ciId} showTrust={false} />}
 
       <div className="flex items-center justify-between gap-2 pt-1 border-t border-border">
         <UserChip userId={incident.assignedToId} compact />
@@ -69,7 +71,7 @@ function KanbanCard({ incident }) {
   );
 }
 
-function KanbanColumn({ state, items }) {
+function KanbanColumn({ state, items, compact = false }) {
   const { setNodeRef, isOver } = useDroppable({ id: state });
 
   return (
@@ -81,14 +83,14 @@ function KanbanColumn({ state, items }) {
       )}
     >
       <div className="flex items-center justify-between px-1 pb-2.5 mb-2 border-b border-border">
-        <span className="text-xs font-semibold text-text">{state}</span>
-        <span className="rounded bg-surface px-1.5 py-0.5 font-mono text-[11px] text-text-muted tabular-nums">
+        <span className="text-secondary font-semibold text-text">{state}</span>
+        <span className="rounded bg-surface border border-border px-1.5 py-0.5 font-mono text-meta text-text-muted tabular-nums" title="WIP count">
           {items.length}
         </span>
       </div>
       <div className="space-y-2 overflow-y-auto max-h-[calc(100vh-260px)] pr-0.5">
         {items.slice(0, 25).map((inc) => (
-          <KanbanCard key={inc.id} incident={inc} />
+          <KanbanCard key={inc.id} incident={inc} compact={compact} />
         ))}
       </div>
     </div>
@@ -96,10 +98,11 @@ function KanbanColumn({ state, items }) {
 }
 
 export default function IncidentBoardPage() {
-  const incidents = useIncidentStore((s) => s.incidents);
+  const { scopedIncidents: incidents, isScopeActive } = useLocationFilter();
   const pushToast = useIncidentStore((s) => s.pushToast);
 
   const [swimlane, setSwimlane] = useState("none"); // 'none' | 'priority' | 'group'
+  const [compactCards, setCompactCards] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [pendingMove, setPendingMove] = useState(null);
 
@@ -167,6 +170,13 @@ export default function IncidentBoardPage() {
         </div>
 
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setCompactCards(!compactCards)}
+            className="h-8 rounded-md border border-border bg-surface px-2.5 text-xs hover:bg-surface-2 cursor-pointer"
+          >
+            Cards: {compactCards ? "Compact" : "Standard"}
+          </button>
           <select
             value={swimlane}
             onChange={(e) => setSwimlane(e.target.value)}
@@ -192,6 +202,9 @@ export default function IncidentBoardPage() {
         </div>
       </div>
 
+      {boardIncidents.length === 0 && isScopeActive ? (
+        <ScopeEmptyState entity="incidents" />
+      ) : (
       <DndContext sensors={sensors} onDragEnd={handleDragEnd}>
         <div className="space-y-6">
           {lanes.map((lane) => (
@@ -207,6 +220,7 @@ export default function IncidentBoardPage() {
                     key={`${lane.id}-${st}`}
                     state={st}
                     items={lane.items.filter((i) => i.state === st)}
+                    compact={compactCards}
                   />
                 ))}
               </div>
@@ -214,6 +228,7 @@ export default function IncidentBoardPage() {
           ))}
         </div>
       </DndContext>
+      )}
 
       <TransitionDialog
         open={dialogOpen}

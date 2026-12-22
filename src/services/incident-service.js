@@ -158,6 +158,14 @@ export async function createIncident(payload) {
     businessServiceId: payload.businessServiceId,
     serviceOffering: payload.serviceOffering || "",
     ciId: payload.ciId || null,
+    locationId:
+      payload.locationId !== undefined
+        ? payload.locationId || null
+        : (CI_MAP[payload.ciId]?.locationId ?? null),
+    environment:
+      payload.environment !== undefined
+        ? payload.environment || null
+        : (CI_MAP[payload.ciId]?.environment ?? null),
     impact,
     urgency,
     priority,

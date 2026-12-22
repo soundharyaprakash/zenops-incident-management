@@ -1,69 +1,62 @@
-/**
- * Canonical Iconography Mapping (lucide-react, 16px default, 1.5 stroke)
- * One icon per concept across all Incident Management screens.
- */
+"use client";
+
+import React from "react";
 import {
+  AlertCircle,
   Flame,
-  AlertTriangle,
   Clock,
-  CheckCircle2,
-  PauseCircle,
-  Lock,
-  Mail,
   User,
   Users,
   Server,
+  Layers,
+  Lock,
+  Mail,
+  ShieldCheck,
+  BookOpen,
+  Wrench,
   GitBranch,
   Activity,
-  BookOpen,
-  Shield,
-  Wrench,
-  Sliders,
+  Settings,
+  Kanban,
   LayoutDashboard,
   ListTodo,
-  Kanban,
-  Search,
-  Plus,
-  Bell,
-  HelpCircle,
-  RotateCcw,
-  Ban,
-  CircleDot,
-  UserCheck,
-  Loader2,
-  Sparkles,
+  History,
   Crown,
 } from "lucide-react";
 
+/**
+ * Canonical Icon Mapping (Lucide, 16px default, 1.5 stroke)
+ * One icon per concept across all ZenOps Incident screens.
+ */
 export const ICON_MAP = {
-  majorIncident: { icon: Flame, label: "Major Incident / P1 Critical" },
-  warning: { icon: AlertTriangle, label: "Warning / SLA Risk / Breach" },
-  sla: { icon: Clock, label: "SLA Timer / Schedule" },
-  resolved: { icon: CheckCircle2, label: "Resolved / Success / Met" },
-  paused: { icon: PauseCircle, label: "On Hold / SLA Paused" },
-  workNote: { icon: Lock, label: "Internal Work Note / Closed / Override" },
-  comment: { icon: Mail, label: "Additional Comment (Public)" },
+  incident: { icon: AlertCircle, label: "Incident" },
+  major: { icon: Flame, label: "Major Incident" },
+  sla: { icon: Clock, label: "SLA / Timer" },
   caller: { icon: User, label: "Caller / Assignee" },
-  group: { icon: Users, label: "Assignment Group / Affected Users" },
-  ci: { icon: Server, label: "Configuration Item (CI)" },
-  parentChild: { icon: GitBranch, label: "Parent / Child Link" },
-  alert: { icon: Activity, label: "Monitoring Alert" },
+  group: { icon: Users, label: "Assignment Group" },
+  vip: { icon: Crown, label: "VIP Caller" },
+  ci: { icon: Server, label: "Configuration Item" },
+  service: { icon: Layers, label: "Business Service" },
+  workNote: { icon: Lock, label: "Work Note (Internal)" },
+  comment: { icon: Mail, label: "Additional Comment (Public)" },
+  audit: { icon: History, label: "Audit Trail" },
   knowledge: { icon: BookOpen, label: "Knowledge / Known Error" },
-  security: { icon: Shield, label: "Security / Role / RBAC" },
-  problem: { icon: Wrench, label: "Problem / Remediation" },
-  settings: { icon: Sliders, label: "Settings / Rules" },
-  dashboard: { icon: LayoutDashboard, label: "Operations Dashboard" },
+  problem: { icon: Wrench, label: "Problem" },
+  relation: { icon: GitBranch, label: "Parent / Child Link" },
+  alert: { icon: Activity, label: "Monitoring Alert" },
+  security: { icon: ShieldCheck, label: "RBAC / Security" },
   queue: { icon: ListTodo, label: "Incident Queue" },
   board: { icon: Kanban, label: "Kanban Board" },
-  search: { icon: Search, label: "Search / Command Palette" },
-  create: { icon: Plus, label: "New Incident" },
-  notifications: { icon: Bell, label: "Notifications" },
-  help: { icon: HelpCircle, label: "Help / Keyboard Shortcuts" },
-  reopen: { icon: RotateCcw, label: "Reopen / Reset" },
-  cancel: { icon: Ban, label: "Cancelled" },
-  stateNew: { icon: CircleDot, label: "New State" },
-  stateAssigned: { icon: UserCheck, label: "Assigned State" },
-  stateInProgress: { icon: Loader2, label: "In Progress State" },
-  ai: { icon: Sparkles, label: "AI Categorization" },
-  vip: { icon: Crown, label: "VIP Caller" },
+  dashboard: { icon: LayoutDashboard, label: "Operations Dashboard" },
+  settings: { icon: Settings, label: "Settings" },
 };
+
+/**
+ * @param {{ name: keyof typeof ICON_MAP, className?: string }} props
+ */
+export function AppIcon({ name, className = "h-4 w-4 shrink-0" }) {
+  const entry = ICON_MAP[name];
+  if (!entry) return null;
+  const Icon = entry.icon;
+  return <Icon className={className} strokeWidth={1.5} aria-hidden="true" />;
+}

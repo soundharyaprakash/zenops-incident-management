@@ -28,6 +28,7 @@ import { StateBadge } from "@/components/itsm/StateBadge";
 import { USERS, USER_MAP } from "@/data/users";
 import { BUSINESS_SERVICES, SERVICE_MAP, CHANNELS, INCIDENT_TYPES } from "@/data/services";
 import { CIS, CI_MAP } from "@/data/cis";
+import { ENVIRONMENT_OPTIONS, ZENDEV_LOCATION_NODES } from "@/lib/location/locations";
 import { GROUPS, GROUP_MAP } from "@/data/groups";
 import { useIncidentStore } from "@/store/useIncidentStore";
 import { calcPriority, IMPACT_OPTIONS, URGENCY_OPTIONS } from "@/lib/rules/calcPriority";
@@ -47,6 +48,7 @@ export default function CreateIncidentPage() {
     setValue,
     formState: { errors, isSubmitting },
   } = useForm({
+    mode: "onBlur",
     defaultValues: {
       callerId: "usr-22",
       affectedUserId: "usr-22",
@@ -59,6 +61,8 @@ export default function CreateIncidentPage() {
       businessServiceId: "svc-mail",
       serviceOffering: "Outlook Desktop Client",
       ciId: "ci-exchange-01",
+      locationId: CI_MAP["ci-exchange-01"]?.locationId ?? "",
+      environment: CI_MAP["ci-exchange-01"]?.environment ?? "",
       impact: 2,
       urgency: 2,
       priorityOverridden: false,
@@ -76,6 +80,8 @@ export default function CreateIncidentPage() {
   const subcategory = watch("subcategory");
   const businessServiceId = watch("businessServiceId");
   const ciId = watch("ciId");
+  const locationId = watch("locationId");
+  const environment = watch("environment");
   const incidentType = watch("incidentType");
   const impact = watch("impact");
   const urgency = watch("urgency");
@@ -89,6 +95,8 @@ export default function CreateIncidentPage() {
   const [aiDismissed, setAiDismissed] = useState(false);
   const [aiAccepted, setAiAccepted] = useState(false);
   const [attachedKbIds, setAttachedKbIds] = useState([]);
+  const [userTouchedLocation, setUserTouchedLocation] = useState(false);
+  const [userTouchedEnv, setUserTouchedEnv] = useState(false);
   const [routingHint, setRoutingHint] = useState("Routed by: CI support group");
   const [attachments, setAttachments] = useState([]);
 
@@ -115,6 +123,12 @@ export default function CreateIncidentPage() {
     }
     if (ciObj?.businessServiceId) {
       setValue("businessServiceId", ciObj.businessServiceId);
+    }
+    if (!userTouchedLocation) {
+      setValue("locationId", ciObj?.locationId ?? "");
+    }
+    if (!userTouchedEnv) {
+      setValue("environment", ciObj?.environment ?? "");
     }
   };
 
@@ -147,6 +161,8 @@ export default function CreateIncidentPage() {
 
     const created = await createIncident({
       ...data,
+      locationId: data.locationId || null,
+      environment: data.environment || null,
       priority: effectivePriority,
       knowledgeIds: attachedKbIds,
     });
@@ -168,10 +184,10 @@ export default function CreateIncidentPage() {
   return (
     <TooltipProvider delayDuration={150}>
       <div className="max-w-7xl mx-auto space-y-4 pb-16">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-lg font-semibold text-text">Create Incident</h1>
-            <p className="text-xs text-text-muted">
+            <h1 className="text-page font-semibold text-text">Create Incident</h1>
+            <p className="text-secondary text-text-muted">
               Agent intake workspace · Required fields update dynamically based on incident type.
             </p>
           </div>
@@ -180,13 +196,43 @@ export default function CreateIncidentPage() {
           </Button>
         </div>
 
-        <form onSubmit={handleSubmit(onSubmit)} className="grid grid-cols-1 lg:grid-cols-[1fr_360px] gap-5 items-start">
+        {/* Numbered Anchored Stepper */}
+        <nav aria-label="Form sections" className="flex flex-wrap items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-2 text-secondary">
+          {[
+            { id: "sec-caller", num: 1, label: "Caller" },
+            { id: "sec-details", num: 2, label: "Details" },
+            { id: "sec-class", num: 3, label: "Classification" },
+            { id: "sec-priority", num: 4, label: "Impact & Priority" },
+            { id: "sec-assign", num: 5, label: "Assignment" },
+          ].map((s, idx) => (
+            <React.Fragment key={s.id}>
+              {idx > 0 && <span className="text-border">›</span>}
+              <a
+                href={`#${s.id}`}
+                className="inline-flex items-center gap-1.5 rounded px-2 py-1 hover:bg-surface-2 text-text-muted hover:text-text font-medium"
+              >
+                <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-surface-2 border border-border font-mono text-[10px] text-text">
+                  {s.num}
+                </span>
+                <span>{s.label}</span>
+              </a>
+            </React.Fragment>
+          ))}
+        </nav>
+
+        {Object.keys(errors).length > 0 && (
+          <div role="alert" className="rounded-lg border border-danger-border bg-danger-bg px-4 py-2.5 text-secondary text-danger">
+            Please resolve the highlighted fields before submitting: {Object.values(errors).map((e) => e.message).join(" · ")}
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit(onSubmit)} className="grid grid-cols-1 lg:grid-cols-[1fr_360px] gap-6 items-start">
           {/* Left Form Column */}
           <div className="space-y-4">
             {/* Caller Section */}
-            <section className="rounded-lg border border-border bg-surface p-4 space-y-3">
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-text-muted">
-                Caller & Intake
+            <section id="sec-caller" className="rounded-lg border border-border bg-surface p-4 space-y-3 scroll-mt-20">
+              <h2 className="text-meta font-semibold uppercase tracking-wider text-text-muted">
+                1. Caller & Intake
               </h2>
 
               {caller?.isVip && (
@@ -398,9 +444,55 @@ export default function CreateIncidentPage() {
                   items={CIS.map((c) => ({
                     id: c.id,
                     label: c.name,
-                    sublabel: `${c.class} · ${c.environment} · Trust ${c.trustScore}%`,
+                    sublabel: `${c.class} · ${c.environment || "No Env"} · Trust ${c.trustScore}%`,
                   }))}
                 />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <div>
+                  <label className="block text-xs font-medium text-text-muted mb-1">
+                    Location
+                  </label>
+                  <select
+                    value={locationId || ""}
+                    onChange={(e) => {
+                      setUserTouchedLocation(true);
+                      setValue("locationId", e.target.value);
+                    }}
+                    aria-label="Incident location"
+                    className="h-8 w-full rounded-input border border-border bg-surface px-2.5 text-xs text-text-default"
+                  >
+                    <option value="">Unassigned</option>
+                    {ZENDEV_LOCATION_NODES.map((loc) => (
+                      <option key={loc.id} value={loc.id}>
+                        {loc.name} ({loc.type})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-text-muted mb-1">
+                    Environment
+                  </label>
+                  <select
+                    value={environment || ""}
+                    onChange={(e) => {
+                      setUserTouchedEnv(true);
+                      setValue("environment", e.target.value);
+                    }}
+                    aria-label="Incident environment"
+                    className="h-8 w-full rounded-input border border-border bg-surface px-2.5 text-xs text-text-default"
+                  >
+                    <option value="">None (only under All)</option>
+                    {ENVIRONMENT_OPTIONS.filter((e) => e !== "All").map((env) => (
+                      <option key={env} value={env}>
+                        {env}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
             </section>
 

@@ -37,6 +37,7 @@ export function TransitionDialog({
   const [resolutionCode, setResolutionCode] = useState(incident?.resolutionCode || "Fixed");
   const [resolutionNotes, setResolutionNotes] = useState(incident?.resolutionNotes || "");
   const [resolveChildren, setResolveChildren] = useState(true);
+  const [typedId, setTypedId] = useState("");
 
   useEffect(() => {
     if (open && incident) {
@@ -45,6 +46,7 @@ export function TransitionDialog({
       setResolutionNotes(incident.resolutionNotes || "");
       setReason("");
       setResolveChildren(true);
+      setTypedId("");
     }
   }, [open, incident, targetState]);
 
@@ -56,8 +58,14 @@ export function TransitionDialog({
       : [];
 
   const needsReason = targetState === "Reopened" || targetState === "Cancelled";
+  const requiresTypedId =
+    targetState === "Cancelled" ||
+    (targetState === "Resolved" && Boolean(resolveChildren && incident.childIds?.length));
+  const typedMatched = !requiresTypedId || typedId.trim() === incident.id;
+
   const canSubmit =
     !loading &&
+    typedMatched &&
     (targetState !== "Resolved" || missingForResolve.length === 0) &&
     (!needsReason || reason.trim().length > 0) &&
     (targetState !== "On Hold" || Boolean(onHoldReason));
@@ -105,7 +113,7 @@ export function TransitionDialog({
                 <select
                   value={onHoldReason}
                   onChange={(e) => setOnHoldReason(e.target.value)}
-                  className="h-8 w-full rounded-md border border-border bg-surface px-2.5 text-[13px] text-text"
+                  className="h-8 w-full rounded-input border border-border dark:ring-1 dark:ring-white/15 bg-sunken px-2.5 text-[13px] text-text"
                 >
                   {ON_HOLD_REASONS.map((r) => (
                     <option key={r} value={r}>
@@ -173,7 +181,7 @@ export function TransitionDialog({
                 <select
                   value={resolutionCode}
                   onChange={(e) => setResolutionCode(e.target.value)}
-                  className="h-8 w-full rounded-md border border-border bg-surface px-2.5 text-[13px] text-text"
+                  className="h-8 w-full rounded-input border border-border dark:ring-1 dark:ring-white/15 bg-sunken px-2.5 text-[13px] text-text"
                 >
                   {RESOLUTION_CODES.map((c) => (
                     <option key={c} value={c}>
@@ -224,6 +232,21 @@ export function TransitionDialog({
                 onChange={(e) => setReason(e.target.value)}
                 placeholder={`Explain why ${incident.id} is being ${targetState.toLowerCase()}…`}
                 rows={3}
+              />
+            </div>
+          )}
+
+          {requiresTypedId && (
+            <div className="rounded-md border border-danger-border bg-danger-bg/40 p-2.5 space-y-1.5 text-secondary">
+              <label className="block text-text">
+                Type <span className="font-mono font-semibold">{incident.id}</span> to confirm{" "}
+                {targetState === "Cancelled" ? "cancellation" : "resolving parent & children"}:
+              </label>
+              <Input
+                value={typedId}
+                onChange={(e) => setTypedId(e.target.value)}
+                placeholder={incident.id}
+                className="font-mono bg-surface"
               />
             </div>
           )}

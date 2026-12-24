@@ -39,9 +39,9 @@ export function AlertSourcesCard({ alerts = [], loading = false }) {
   return (
     <section
       aria-label="Alert sources"
-      className="rounded-card border border-border bg-surface p-5 shadow-card flex flex-col h-full"
+      className="zen-dash-card rounded-card border border-border p-5 shadow-card flex flex-col h-full lg:h-[420px]"
     >
-      <div className="flex items-center justify-between gap-2 mb-3">
+      <div className="shrink-0 flex items-center justify-between gap-2 pb-3 border-b border-border/60">
         <div className="flex items-center gap-2 min-w-0">
           <span className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-primary/10 text-primary border border-primary/20 shrink-0">
             <Activity className="h-3.5 w-3.5" strokeWidth={1.75} />
@@ -63,6 +63,7 @@ export function AlertSourcesCard({ alerts = [], loading = false }) {
         </Link>
       </div>
 
+      <div className="flex-1 min-h-0 overflow-y-auto py-2 pr-1">
       {loading ? (
         <div className="space-y-2.5">
           {Array.from({ length: 4 }).map((_, i) => (
@@ -70,11 +71,11 @@ export function AlertSourcesCard({ alerts = [], loading = false }) {
           ))}
         </div>
       ) : sources.length === 0 ? (
-        <div className="flex-1 flex items-center justify-center py-8 text-center text-[12px] text-text-muted border border-dashed border-border rounded-md">
+        <div className="h-full min-h-[140px] flex items-center justify-center py-8 text-center text-[12px] text-text-muted border border-dashed border-border rounded-md">
           No monitoring alerts recorded.
         </div>
       ) : (
-        <div className="divide-y divide-border/70 flex-1">
+        <div className="divide-y divide-border/70">
           {sources.map((s) => (
             <div key={s.source} className="py-2.5 first:pt-0 last:pb-0 flex items-center justify-between gap-3">
               <div className="min-w-0 space-y-0.5">
@@ -116,6 +117,12 @@ export function AlertSourcesCard({ alerts = [], loading = false }) {
           ))}
         </div>
       )}
+      </div>
+
+      <div className="shrink-0 pt-2.5 mt-auto border-t border-border/60 flex items-center justify-between text-[11px] text-text-muted">
+        <span className="tabular-nums">{formatEnInNumber(sources.length)} source{sources.length === 1 ? "" : "s"}</span>
+        <span className="tabular-nums font-mono">{formatEnInNumber(alerts.length)} total</span>
+      </div>
     </section>
   );
 }

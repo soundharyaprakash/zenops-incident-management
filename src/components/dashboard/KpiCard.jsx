@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ChevronRight, Info, TrendingUp, TrendingDown, Minus } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/primitives";
@@ -34,6 +34,40 @@ export function KpiCard({
   onOpenDetail,
 }) {
   const [hoverIdx, setHoverIdx] = useState(null);
+  const animatedRef = useRef(false);
+  const [countedVal, setCountedVal] = useState(typeof value === "number" ? 0 : value);
+
+  // One-time count-up animation for numeric KPIs on first load (never replays on 10s ticker)
+  useEffect(() => {
+    if (typeof value !== "number") {
+      setCountedVal(value);
+      return;
+    }
+    if (animatedRef.current) {
+      setCountedVal(value);
+      return;
+    }
+    const reduced =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    if (reduced) {
+      animatedRef.current = true;
+      setCountedVal(value);
+      return;
+    }
+    animatedRef.current = true;
+    const duration = 650;
+    const start = performance.now();
+    let rafId = 0;
+    const tick = (now) => {
+      const p = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - p, 3);
+      setCountedVal(Math.round(value * eased));
+      if (p < 1) rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [value]);
 
   if (loading) {
     return (
@@ -75,7 +109,7 @@ export function KpiCard({
       }))
     : [];
   const pts = coords.map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(" ");
-  const displayVal = typeof value === "number" ? formatEnInNumber(value) : value;
+  const displayVal = typeof value === "number" ? formatEnInNumber(countedVal) : value;
 
   const iconToneClass =
     targetInfo?.tone === "bad"
@@ -107,7 +141,7 @@ export function KpiCard({
   return (
     <div
       title={richTooltip}
-      className="rounded-card border border-border bg-surface p-4 sm:p-5 shadow-card flex flex-col justify-between group hover:-translate-y-0.5 hover:shadow-raised hover:border-primary/40 transition-all duration-200 min-w-0 w-full"
+      className="zen-dash-card rounded-card border border-border p-4 sm:p-5 shadow-card flex flex-col justify-between group hover:border-primary/40 min-w-0 w-full"
     >
       <div>
         <div className="flex items-start justify-between gap-2.5">
@@ -188,10 +222,16 @@ export function KpiCard({
             <div className="w-full bg-sunken rounded-full h-2 overflow-hidden border border-border/30">
               <div
                 className={cn(
-                  "h-full rounded-full transition-all duration-700 ease-out",
-                  progressColorClass
+                  "zen-bar-animated h-full rounded-full transition-all duration-700 ease-out",
+                  targetInfo?.tone === "bad" ? "bg-[var(--zen-sla-breached)]" :
+                  targetInfo?.tone === "warn" ? "bg-[var(--zen-sla-approaching)]" : ""
                 )}
-                style={{ width: `${Math.min(100, Math.max(0, progressPercent))}%` }}
+                style={{
+                  width: `${Math.min(100, Math.max(0, progressPercent))}%`,
+                  ...(targetInfo?.tone !== "bad" && targetInfo?.tone !== "warn"
+                    ? { background: "var(--zen-brand-gradient)" }
+                    : {}),
+                }}
               />
             </div>
           </div>

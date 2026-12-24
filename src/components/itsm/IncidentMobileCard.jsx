@@ -8,8 +8,11 @@ import { PriorityBadge } from "./PriorityBadge";
 import { StateBadge } from "./StateBadge";
 import { SlaTimer } from "./SlaTimer";
 import { RecordId } from "./RecordId";
-import { SERVICE_MAP } from "@/data/services";
-import { USER_MAP } from "@/data/users";
+import { IncidentPreviewEyeButton } from "./IncidentPreviewCard";
+import { getServiceMap, getUserMap } from "@/services/incident-service";
+
+const SERVICE_MAP = getServiceMap();
+const USER_MAP = getUserMap();
 import { computeSlaStatus } from "@/lib/rules/slaEngine";
 import { formatRelativeTime, getInitials, cn } from "@/utils";
 
@@ -167,6 +170,7 @@ export function IncidentMobileCard({
             <span className="tabular-nums" suppressHydrationWarning>
               {formatRelativeTime(incident.updatedAt)}
             </span>
+            <IncidentPreviewEyeButton incidentId={incident.id} className="h-9 w-9" />
             <button
               type="button"
               aria-label={`Actions for ${incident.id}`}

@@ -3,7 +3,9 @@
 import React, { useMemo } from "react";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
-import { USER_MAP } from "@/data/users";
+import { getUserMap } from "@/services/incident-service";
+
+const USER_MAP = getUserMap();
 import { useTimezone } from "@/components/providers/TimezoneProvider";
 import { formatRelativeTime } from "@/utils";
 

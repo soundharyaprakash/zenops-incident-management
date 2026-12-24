@@ -10,7 +10,9 @@ import {
   ShieldCheck,
   Box,
 } from "lucide-react";
-import { CI_MAP } from "@/data/cis";
+import { getCiMap } from "@/services/incident-service";
+
+const CI_MAP = getCiMap();
 import { cn } from "@/utils";
 
 const CLASS_ICONS = {

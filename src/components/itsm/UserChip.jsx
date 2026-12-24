@@ -3,7 +3,9 @@
 import React from "react";
 import { Crown, Bot, UserX } from "lucide-react";
 import { getInitials, cn } from "@/utils";
-import { USER_MAP } from "@/data/users";
+import { getUserMap } from "@/services/incident-service";
+
+const USER_MAP = getUserMap();
 
 /**
  * User avatar + name + VIP crown.

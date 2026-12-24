@@ -1,22 +1,41 @@
 "use client";
 
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   useReactTable,
   getCoreRowModel,
   getSortedRowModel,
+  getPaginationRowModel,
   flexRender,
 } from "@tanstack/react-table";
-import { useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowUpDown, ArrowUp, ArrowDown } from "lucide-react";
 import { cn } from "@/utils";
-import { EmptyState } from "./EmptyState";
+import { EmptyState } from "@/components/ui/empty-state";
+import {
+  DEFAULT_PAGE_SIZE,
+  TablePagination,
+  readSavedPageSize,
+  writeSavedPageSize,
+} from "./TablePagination";
+import { useIncidentPreview } from "./IncidentPreviewCard";
 
 const DENSITY_HEIGHT = {
-  compact: 34,
-  default: 42,
-  comfortable: 52,
+  compact: 36,
+  default: 44,
+  comfortable: 54,
 };
+
+function getAlignClass(align) {
+  if (align === "center") return "text-center";
+  if (align === "right") return "text-right";
+  return "text-left";
+}
+
+function getHeaderFlexClass(align) {
+  if (align === "center") return "justify-center";
+  if (align === "right") return "justify-end";
+  return "justify-start";
+}
 
 const MemoTableRow = React.memo(function MemoTableRow({
   row,
@@ -27,31 +46,41 @@ const MemoTableRow = React.memo(function MemoTableRow({
   onRowHover,
   extraClassName,
   pinnedIds,
+  colWidths,
+  onPreviewEnter,
+  onPreviewLeave,
 }) {
+  const allCells = row.getVisibleCells();
   return (
     <tr
+      data-row-id={row.original?.id}
       style={{ height: rowHeight }}
       onClick={() => onRowClick?.(row.original)}
-      onMouseEnter={() => onRowHover?.(row.original)}
+      onMouseEnter={(e) => {
+        onRowHover?.(row.original);
+        onPreviewEnter?.(row.original?.id, e.currentTarget);
+      }}
+      onMouseLeave={() => onPreviewLeave?.()}
       className={cn(
         "group transition-colors duration-fast cursor-pointer",
         isSelected
-          ? "bg-selected border-l-2 border-l-brand-500"
+          ? "bg-selected"
           : isFocused
           ? "bg-raised ring-1 ring-inset ring-brand-500/50"
           : "bg-surface hover:bg-sunken dark:hover:bg-raised",
         extraClassName
       )}
     >
-      {row.getVisibleCells().map((cell, cellIdx) => {
-        const allCells = row.getVisibleCells();
-        const isPinned = pinnedIds?.includes(cell.column.id);
+      {allCells.map((cell, cellIdx) => {
+        const colId = cell.column.id;
+        const align = cell.column.columnDef.meta?.align || (colId === "select" ? "center" : "left");
+        const isPinned = pinnedIds?.includes(colId);
         let leftOffset = 0;
         let isLastPinned = false;
         if (isPinned) {
           for (let i = 0; i < cellIdx; i++) {
             if (pinnedIds.includes(allCells[i].column.id)) {
-              leftOffset += allCells[i].column.getSize();
+              leftOffset += colWidths[i];
             }
           }
           isLastPinned = !allCells.slice(cellIdx + 1).some((c) => pinnedIds.includes(c.column.id));
@@ -60,12 +89,16 @@ const MemoTableRow = React.memo(function MemoTableRow({
           <td
             key={cell.id}
             style={{
-              width: cell.column.getSize(),
-              minWidth: cell.column.getSize(),
+              width: colWidths[cellIdx],
+              minWidth: colWidths[cellIdx],
+              maxWidth: colWidths[cellIdx],
               ...(isPinned ? { left: leftOffset } : {}),
             }}
             className={cn(
-              "px-3 py-1 align-middle whitespace-nowrap",
+              "box-border px-3 py-1.5 align-middle",
+              cell.column.columnDef.meta?.wrap ? "whitespace-normal" : "whitespace-nowrap overflow-hidden",
+              getAlignClass(align),
+              isSelected && cellIdx === 0 && "shadow-[inset_3px_0_0_0_var(--brand-500)]",
               isPinned &&
                 (isSelected
                   ? "sticky z-[3] bg-selected"
@@ -84,12 +117,17 @@ const MemoTableRow = React.memo(function MemoTableRow({
 });
 
 /**
- * Virtualized enterprise DataTable using @tanstack/react-table + @tanstack/react-virtual.
- * Supports column resizing, pinned columns, memoized rows, and density modes.
+ * Shared enterprise DataTable using @tanstack/react-table.
+ * - Single source of truth pixel column widths (`colWidths`) shared identically by header & body.
+ * - A `meta.flex` column (or `shortDescription`) absorbs leftover width on wide viewports (1600/1920px).
+ * - Zero inner vertical scroll box — grows naturally to fit all rows (15 / 50 / 100).
+ * - Page-level sticky header directly below Header (56px) + Breadcrumb (40px) + Major Banner.
+ * - Horizontal scroll only when columns exceed container width, with synced header & pinned left columns.
  */
 export function DataTable({
   data = [],
   columns = [],
+  tableId = "default",
   density = "default",
   rowSelection = {},
   onRowSelectionChange,
@@ -104,11 +142,74 @@ export function DataTable({
   getRowClassName,
   emptyTitle = "No records found",
   emptyDescription = "Try adjusting your filters or search query.",
-  maxHeight = "calc(100vh - 280px)",
+  paginate = true,
+  page: controlledPage,
+  onPageChange,
+  pageSize: controlledPageSize,
+  onPageSizeChange,
+  onVisibleRowsChange,
+  enableRowPreview = true,
 }) {
   const [sorting, setSorting] = useState([]);
   const [columnSizing, setColumnSizing] = useState({});
-  const parentRef = useRef(null);
+  const [internalPage, setInternalPage] = useState(1);
+  const [internalPageSize, setInternalPageSize] = useState(DEFAULT_PAGE_SIZE);
+  const [containerWidth, setContainerWidth] = useState(0);
+  const { scheduleOpen, scheduleClose } = useIncidentPreview();
+
+  const tableTopRef = useRef(null);
+  const stickyHeaderRef = useRef(null);
+  const bodyScrollRef = useRef(null);
+
+  useEffect(() => {
+    if (controlledPageSize === undefined) {
+      setInternalPageSize(readSavedPageSize(tableId));
+    }
+  }, [tableId, controlledPageSize]);
+
+  // Measure container width so flexible column absorbs leftover width identically in header & body
+  useEffect(() => {
+    const el = bodyScrollRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const update = () => setContainerWidth(el.clientWidth || 0);
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [data.length]);
+
+  const activePageSize = controlledPageSize ?? internalPageSize;
+  const totalPages = Math.max(1, Math.ceil(data.length / activePageSize));
+  const rawPage = controlledPage ?? internalPage;
+  const activePage = Math.min(Math.max(1, rawPage), totalPages);
+
+  const scrollToTableTop = () => {
+    if (tableTopRef.current) {
+      tableTopRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  };
+
+  const handlePageChange = (nextPage) => {
+    const clamped = Math.min(Math.max(1, nextPage), totalPages);
+    if (onPageChange) onPageChange(clamped);
+    else setInternalPage(clamped);
+    scrollToTableTop();
+  };
+
+  const handlePageSizeChange = (nextSize) => {
+    writeSavedPageSize(tableId, nextSize);
+    if (onPageSizeChange) onPageSizeChange(nextSize);
+    else setInternalPageSize(nextSize);
+    if (onPageChange) onPageChange(1);
+    else setInternalPage(1);
+    scrollToTableTop();
+  };
+
+  const handleBodyScroll = () => {
+    if (stickyHeaderRef.current && bodyScrollRef.current) {
+      stickyHeaderRef.current.scrollLeft = bodyScrollRef.current.scrollLeft;
+    }
+  };
 
   const memoCols = useMemo(() => columns, [columns]);
 
@@ -121,7 +222,11 @@ export function DataTable({
       columnVisibility,
       columnSizing,
       ...(columnOrder.length ? { columnOrder } : {}),
+      ...(paginate
+        ? { pagination: { pageIndex: activePage - 1, pageSize: activePageSize } }
+        : {}),
     },
+    autoResetPageIndex: false,
     enableRowSelection: true,
     enableColumnResizing: true,
     columnResizeMode: "onChange",
@@ -132,136 +237,191 @@ export function DataTable({
     onColumnSizingChange: setColumnSizing,
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
+    ...(paginate ? { getPaginationRowModel: getPaginationRowModel() } : {}),
     getRowId: (row) => row.id,
   });
 
   const { rows } = table.getRowModel();
+  const visibleLeafCols = table.getVisibleLeafColumns();
   const rowHeight = DENSITY_HEIGHT[density] || DENSITY_HEIGHT.default;
 
-  const rowVirtualizer = useVirtualizer({
-    count: rows.length,
-    getScrollElement: () => parentRef.current,
-    estimateSize: () => rowHeight,
-    overscan: 10,
-  });
+  useEffect(() => {
+    if (onVisibleRowsChange) {
+      onVisibleRowsChange(rows.map((r) => r.original));
+    }
+  }, [rows, onVisibleRowsChange]);
+
+  // Single source of truth pixel widths shared identically by header and body
+  const colWidths = useMemo(() => {
+    const base = visibleLeafCols.map((c) => c.getSize());
+    const sumBase = base.reduce((s, w) => s + w, 0);
+    if (containerWidth <= sumBase || base.length === 0) return base;
+
+    const extra = containerWidth - sumBase;
+    let flexIdx = visibleLeafCols.findIndex((c) => c.columnDef.meta?.flex);
+    if (flexIdx < 0) {
+      flexIdx = visibleLeafCols.findIndex((c) => c.id === "shortDescription");
+    }
+    if (flexIdx < 0) flexIdx = base.length - 1;
+
+    return base.map((w, i) => (i === flexIdx ? w + extra : w));
+  }, [visibleLeafCols, containerWidth]);
 
   if (data.length === 0) {
     return <EmptyState title={emptyTitle} description={emptyDescription} />;
   }
 
-  const virtualRows = rowVirtualizer.getVirtualItems();
-  const totalSize = rowVirtualizer.getTotalSize();
-  const paddingTop = virtualRows.length > 0 ? virtualRows[0].start : 0;
-  const paddingBottom =
-    virtualRows.length > 0
-      ? totalSize - virtualRows[virtualRows.length - 1].end
-      : 0;
+  const totalTableWidth = colWidths.reduce((sum, w) => sum + w, 0);
 
   return (
     <div
-      ref={parentRef}
-      style={{ maxHeight }}
-      className="relative overflow-auto rounded-card border border-border bg-surface shadow-card"
+      ref={tableTopRef}
+      className="rounded-card border border-border bg-surface shadow-card scroll-mt-[calc(104px+var(--major-banner-h,0px))]"
     >
-      <table className="w-full min-w-max border-collapse text-left text-[13px]">
-        <thead className="sticky top-0 z-10 bg-sunken border-b border-border">
-          {table.getHeaderGroups().map((hg) => (
-            <tr key={hg.id}>
-              {hg.headers.map((header, hIdx) => {
-                const canSort = header.column.getCanSort();
-                const sorted = header.column.getIsSorted();
-                const isPinnedHeader = pinnedColumnIds?.includes(header.column.id);
-                let headerLeft = 0;
-                let isLastPinnedHeader = false;
-                if (isPinnedHeader) {
-                  for (let i = 0; i < hIdx; i++) {
-                    if (pinnedColumnIds.includes(hg.headers[i].column.id)) {
-                      headerLeft += hg.headers[i].getSize();
+      {/* Page-level sticky header synced horizontally with table body */}
+      <div
+        ref={stickyHeaderRef}
+        className="sticky top-[calc(96px+var(--major-banner-h,0px))] z-20 overflow-hidden bg-sunken border-b border-border rounded-t-card"
+      >
+        <table
+          style={{ width: totalTableWidth }}
+          className="table-fixed border-collapse text-left text-[13px]"
+        >
+          <colgroup>
+            {colWidths.map((w, i) => (
+              <col key={visibleLeafCols[i].id} style={{ width: w }} />
+            ))}
+          </colgroup>
+          <thead className="bg-sunken">
+            {table.getHeaderGroups().map((hg) => (
+              <tr key={hg.id}>
+                {hg.headers.map((header, hIdx) => {
+                  const colId = header.column.id;
+                  const align = header.column.columnDef.meta?.align || (colId === "select" ? "center" : "left");
+                  const canSort = header.column.getCanSort();
+                  const sorted = header.column.getIsSorted();
+                  const isPinnedHeader = pinnedColumnIds?.includes(colId);
+                  let headerLeft = 0;
+                  let isLastPinnedHeader = false;
+                  if (isPinnedHeader) {
+                    for (let i = 0; i < hIdx; i++) {
+                      if (pinnedColumnIds.includes(hg.headers[i].column.id)) {
+                        headerLeft += colWidths[i];
+                      }
                     }
+                    isLastPinnedHeader = !hg.headers
+                      .slice(hIdx + 1)
+                      .some((h) => pinnedColumnIds.includes(h.column.id));
                   }
-                  isLastPinnedHeader = !hg.headers
-                    .slice(hIdx + 1)
-                    .some((h) => pinnedColumnIds.includes(h.column.id));
-                }
-                return (
-                  <th
-                    key={header.id}
-                    style={{
-                      width: header.getSize(),
-                      minWidth: header.getSize(),
-                      ...(isPinnedHeader ? { left: headerLeft } : {}),
-                    }}
-                    className={cn(
-                      "relative h-9 px-3 text-meta font-semibold uppercase tracking-wider text-text-muted select-none whitespace-nowrap group bg-sunken",
-                      isPinnedHeader && "sticky z-20",
-                      isLastPinnedHeader && "border-r border-border"
-                    )}
-                  >
-                    {header.isPlaceholder ? null : canSort ? (
-                      <button
-                        type="button"
-                        onClick={header.column.getToggleSortingHandler()}
-                        className="inline-flex items-center gap-1 hover:text-text cursor-pointer"
-                      >
-                        {flexRender(header.column.columnDef.header, header.getContext())}
-                        {sorted === "asc" ? (
-                          <ArrowUp className="h-3 w-3 text-primary" />
-                        ) : sorted === "desc" ? (
-                          <ArrowDown className="h-3 w-3 text-primary" />
-                        ) : (
-                          <ArrowUpDown className="h-3 w-3 opacity-40" />
-                        )}
-                      </button>
-                    ) : (
-                      flexRender(header.column.columnDef.header, header.getContext())
-                    )}
+                  return (
+                    <th
+                      key={header.id}
+                      style={{
+                        width: colWidths[hIdx],
+                        minWidth: colWidths[hIdx],
+                        maxWidth: colWidths[hIdx],
+                        ...(isPinnedHeader ? { left: headerLeft } : {}),
+                      }}
+                      className={cn(
+                        "box-border relative h-10 px-3 text-meta font-semibold uppercase tracking-wider text-text-muted select-none whitespace-nowrap overflow-hidden group bg-sunken",
+                        getAlignClass(align),
+                        isPinnedHeader && "sticky z-20",
+                        isLastPinnedHeader && "border-r border-border"
+                      )}
+                    >
+                      {header.isPlaceholder ? null : canSort ? (
+                        <button
+                          type="button"
+                          onClick={header.column.getToggleSortingHandler()}
+                          className={cn(
+                            "inline-flex items-center gap-1 w-full hover:text-text cursor-pointer",
+                            getHeaderFlexClass(align)
+                          )}
+                        >
+                          <span className="truncate">
+                            {flexRender(header.column.columnDef.header, header.getContext())}
+                          </span>
+                          {sorted === "asc" ? (
+                            <ArrowUp className="h-3 w-3 shrink-0 text-primary" />
+                          ) : sorted === "desc" ? (
+                            <ArrowDown className="h-3 w-3 shrink-0 text-primary" />
+                          ) : (
+                            <ArrowUpDown className="h-3 w-3 shrink-0 opacity-40" />
+                          )}
+                        </button>
+                      ) : (
+                        <div className={cn("flex items-center", getHeaderFlexClass(align))}>
+                          {flexRender(header.column.columnDef.header, header.getContext())}
+                        </div>
+                      )}
 
-                    {header.column.getCanResize() && (
-                      <div
-                        onMouseDown={header.getResizeHandler()}
-                        onTouchStart={header.getResizeHandler()}
-                        className="absolute right-0 top-1.5 bottom-1.5 w-1 cursor-col-resize rounded hover:bg-primary/60 opacity-0 group-hover:opacity-100"
-                        title="Drag to resize column"
-                      />
-                    )}
-                  </th>
-                );
-              })}
-            </tr>
-          ))}
-        </thead>
+                      {header.column.getCanResize() && (
+                        <div
+                          onMouseDown={header.getResizeHandler()}
+                          onTouchStart={header.getResizeHandler()}
+                          className="absolute right-0 top-1.5 bottom-1.5 w-1 cursor-col-resize rounded hover:bg-primary/60 opacity-0 group-hover:opacity-100"
+                          title="Drag to resize column"
+                        />
+                      )}
+                    </th>
+                  );
+                })}
+              </tr>
+            ))}
+          </thead>
+        </table>
+      </div>
 
-        <tbody className="divide-y divide-border">
-          {paddingTop > 0 && (
-            <tr>
-              <td colSpan={table.getVisibleLeafColumns().length} style={{ height: paddingTop }} />
-            </tr>
-          )}
-
-          {virtualRows.map((vRow) => {
-            const row = rows[vRow.index];
-            return (
+      {/* Natural-height table body with exact same pixel colWidths */}
+      <div
+        ref={bodyScrollRef}
+        onScroll={handleBodyScroll}
+        className="overflow-x-auto bg-surface"
+      >
+        <table
+          style={{ width: totalTableWidth }}
+          className="table-fixed border-collapse text-left text-[13px]"
+        >
+          <colgroup>
+            {colWidths.map((w, i) => (
+              <col key={visibleLeafCols[i].id} style={{ width: w }} />
+            ))}
+          </colgroup>
+          <tbody key={`p-${activePage}-${activePageSize}`} className="zen-page-rows divide-y divide-border">
+            {rows.map((row, idx) => (
               <MemoTableRow
                 key={row.id}
                 row={row}
                 rowHeight={rowHeight}
                 isSelected={row.getIsSelected()}
-                isFocused={vRow.index === focusedIndex}
+                isFocused={idx === focusedIndex}
                 onRowClick={onRowClick}
                 onRowHover={onRowHover}
                 extraClassName={getRowClassName?.(row.original)}
                 pinnedIds={pinnedColumnIds}
+                colWidths={colWidths}
+                onPreviewEnter={(id, el) => {
+                  if (enableRowPreview && typeof id === "string" && /^INC-\d{6}$/.test(id)) {
+                    scheduleOpen(id, el);
+                  }
+                }}
+                onPreviewLeave={scheduleClose}
               />
-            );
-          })}
+            ))}
+          </tbody>
+        </table>
+      </div>
 
-          {paddingBottom > 0 && (
-            <tr>
-              <td colSpan={table.getVisibleLeafColumns().length} style={{ height: paddingBottom }} />
-            </tr>
-          )}
-        </tbody>
-      </table>
+      {paginate && (
+        <TablePagination
+          totalRows={data.length}
+          page={activePage}
+          pageSize={activePageSize}
+          onPageChange={handlePageChange}
+          onPageSizeChange={handlePageSizeChange}
+          className="rounded-b-card"
+        />
+      )}
     </div>
   );
 }

@@ -5,6 +5,7 @@ import {
   checkAndApplyEscalations,
   checkAndAutoCloseResolved,
   checkAndRecordSlaEvents,
+  checkAndResumeOnHold,
 } from "@/services/incident-service";
 
 const TickerContext = createContext(Date.now());
@@ -23,6 +24,7 @@ export function TickerProvider({ children }) {
     checkAndApplyEscalations(initialMs);
     checkAndRecordSlaEvents(initialMs);
     checkAndAutoCloseResolved(initialMs);
+    checkAndResumeOnHold(initialMs);
 
     let tick = 0;
     const id = setInterval(() => {
@@ -33,6 +35,7 @@ export function TickerProvider({ children }) {
         checkAndApplyEscalations(currentMs);
         checkAndRecordSlaEvents(currentMs);
         checkAndAutoCloseResolved(currentMs);
+        checkAndResumeOnHold(currentMs);
       }
     }, 1000);
     return () => clearInterval(id);

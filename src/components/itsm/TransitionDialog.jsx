@@ -14,7 +14,10 @@ import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/primitives";
 import { getMissingResolveFields } from "@/lib/rules/stateMachine";
-import { ON_HOLD_REASONS, RESOLUTION_CODES } from "@/data/services";
+import { getOnHoldReasons, getResolutionCodes } from "@/services/incident-service";
+
+const ON_HOLD_REASONS = getOnHoldReasons();
+const RESOLUTION_CODES = getResolutionCodes();
 
 /**
  * State-transition modal enforcing business rules:

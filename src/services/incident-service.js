@@ -1,9 +1,23 @@
 import { useIncidentStore } from "@/store/useIncidentStore";
-import { USER_MAP, USERS } from "@/data/users";
-import { GROUP_MAP } from "@/data/groups";
-import { CI_MAP, CIS } from "@/data/cis";
-import { SERVICE_MAP } from "@/data/services";
-import { KNOWLEDGE_ARTICLES } from "@/data/knowledge";
+import {
+  USER_MAP,
+  USERS,
+  GROUP_MAP,
+  GROUPS,
+  CI_MAP,
+  CIS,
+  BUSINESS_SERVICES,
+  SERVICE_MAP,
+  CATEGORY_TREE,
+  CHANNELS,
+  INCIDENT_TYPES,
+  RESOLUTION_CODES,
+  ON_HOLD_REASONS,
+  KNOWLEDGE_ARTICLES,
+  CANNED_RESPONSES,
+  MONITORING_ALERTS,
+  EVENT_RULES,
+} from "@/data";
 import {
   calcPriority,
   normalizePriority,
@@ -43,6 +57,11 @@ import {
   shouldAutoCloseResolved,
   validateAndAddModuleLink,
 } from "@/lib/rules/moduleLinks";
+import {
+  collectUnifiedAuditEntries,
+  computeAuditSummary,
+  filterAuditEntries,
+} from "@/lib/rules/auditLog";
 
 const delay = (ms = 220) => new Promise((res) => setTimeout(res, ms));
 
@@ -267,13 +286,14 @@ export async function createIncident(payload) {
     });
   }
 
+  const resolvedCallerId = payload.callerId || currentUserId;
   const newIncident = {
     id: newId,
     number: newId,
     shortDescription: shortDesc,
     description: payload.description || "",
-    callerId: payload.callerId,
-    affectedUserId: payload.affectedUserId || payload.callerId,
+    callerId: resolvedCallerId,
+    affectedUserId: payload.affectedUserId || resolvedCallerId,
     channel: payload.channel || "Portal",
     incidentType: payload.incidentType || "Service failure",
     category,
@@ -774,6 +794,17 @@ export async function addJournalEntry(id, { type, body, isCallerSimulation = fal
       });
     }
 
+    // Always record in audit log that a comment / work note was added (append-only)
+    extraAudit.unshift({
+      id: `a-${Date.now()}-journal`,
+      at: nowIso,
+      actorId: authorId,
+      field: "journal",
+      oldValue: "—",
+      newValue: type === "work_note" ? "Work note added" : "Public comment added",
+      source: isCallerSimulation ? "email" : "ui",
+    });
+
     updated = {
       ...inc,
       state: nextState,
@@ -891,6 +922,18 @@ export async function sendMajorUpdate(id, { template, recipients, message, nextU
       updatedAt: nowIso,
       nextUpdateDueAt: new Date(nowMs + nextUpdateMinutes * 60_000).toISOString(),
       stakeholderComms: [comm, ...(inc.stakeholderComms || [])],
+      audit: [
+        {
+          id: `a-${Date.now()}-maj-comm`,
+          at: nowIso,
+          actorId: currentUserId,
+          field: "stakeholderComms",
+          oldValue: "—",
+          newValue: `Sent ${template} update to ${recipients}`,
+          source: "ui",
+        },
+        ...(inc.audit || []),
+      ],
     };
     return updated;
   });
@@ -967,16 +1010,18 @@ export function checkAndApplyEscalations(nowMs = Date.now()) {
   const store = useIncidentStore.getState();
   const { incidents, settings } = store;
   const schedule = settings.onCallSchedule;
+  const bizCal = settings.businessCalendar || DEFAULT_BUSINESS_CALENDAR;
   const nowIso = new Date(nowMs).toISOString();
   let changed = false;
 
   const next = incidents.map((inc) => {
-    const evalResult = evaluateEscalation(inc, nowMs, schedule);
+    const evalResult = evaluateEscalation(inc, nowMs, schedule, bizCal);
     if (!evalResult.shouldEscalate) return inc;
     changed = true;
     return {
       ...inc,
       escalationLevel: evalResult.nextLevel,
+      lastEscalatedAt: nowIso,
       escalationHistory: [...(inc.escalationHistory || [evalResult.fromLevel]), evalResult.nextLevel],
       version: (inc.version || 1) + 1,
       updatedAt: nowIso,
@@ -1379,6 +1424,31 @@ export async function checkAndAutoCloseResolved(nowMs = Date.now()) {
 }
 
 /**
+ * Auto-resume On Hold incidents whose `onHoldUntil` resume time has elapsed.
+ */
+export async function checkAndResumeOnHold(nowMs = Date.now()) {
+  const store = useIncidentStore.getState();
+  const due = store.incidents.filter((inc) => {
+    if (inc.state !== "On Hold" || !inc.onHoldUntil) return false;
+    const resumeMs = new Date(inc.onHoldUntil).getTime();
+    return Number.isFinite(resumeMs) && nowMs >= resumeMs;
+  });
+  let resumedCount = 0;
+  for (const inc of due) {
+    try {
+      await transitionIncident(inc.id, "In Progress", {
+        system: true,
+        reason: "Auto-resumed because scheduled On Hold resume time elapsed.",
+      });
+      resumedCount++;
+    } catch {
+      // ignore if blocked
+    }
+  }
+  return resumedCount;
+}
+
+/**
  * Phase 7: Add a typed module link (no duplicates, no self-links, audited).
  */
 export async function addModuleLink(id, payload = {}) {
@@ -1533,4 +1603,91 @@ export async function createIncidentFromFailedChange({ changeId, title, ciId = n
     label: title || changeId,
   });
   return useIncidentStore.getState().incidents.find((i) => i.id === created.id) || created;
+}
+
+/**
+ * Append-only system audit event helper (CSV export, etc.).
+ */
+export function recordAuditEvent(payload = {}) {
+  const store = useIncidentStore.getState();
+  store.appendSystemAudit?.(payload);
+}
+
+/**
+ * Central read-only Audit Log query (enforces `audit:view` in the service layer).
+ */
+export function listAuditEntries(filters = {}, nowMs = Date.now()) {
+  const store = useIncidentStore.getState();
+  if (!hasPermission(store.currentRole, "audit:view")) {
+    const err = new Error(`Role "${store.currentRole}" does not have permission to view the Audit Log.`);
+    err.code = "FORBIDDEN";
+    throw err;
+  }
+  const unified = collectUnifiedAuditEntries({
+    incidents: store.incidents,
+    systemAudit: store.systemAudit,
+    userMap: USER_MAP,
+  });
+  const filtered = filterAuditEntries(unified, filters, nowMs);
+  const summary = computeAuditSummary(filtered, nowMs);
+  return {
+    items: filtered,
+    summary,
+    totalSystemEntries: (store.systemAudit || []).length,
+  };
+}
+
+/**
+ * Read-only reference data getters (so components never import from `@/data` directly).
+ */
+export function getServiceMap() {
+  return SERVICE_MAP;
+}
+export function getBusinessServices() {
+  return BUSINESS_SERVICES;
+}
+export function getCategoryTree() {
+  return CATEGORY_TREE;
+}
+export function getChannels() {
+  return CHANNELS;
+}
+export function getIncidentTypes() {
+  return INCIDENT_TYPES;
+}
+export function getResolutionCodes() {
+  return RESOLUTION_CODES;
+}
+export function getOnHoldReasons() {
+  return ON_HOLD_REASONS;
+}
+export function getKnowledgeArticles() {
+  return KNOWLEDGE_ARTICLES;
+}
+export function getCannedResponses() {
+  return CANNED_RESPONSES;
+}
+export function getMonitoringAlerts() {
+  return MONITORING_ALERTS;
+}
+export function getGroupMap() {
+  return GROUP_MAP;
+}
+export function getGroups() {
+  return GROUPS;
+}
+export function getUsers() {
+  return USERS;
+}
+export function getUserMap() {
+  return USER_MAP;
+}
+export function getCis() {
+  return CIS;
+}
+export function getCiMap() {
+  return CI_MAP;
+}
+export function getEventRules() {
+  return EVENT_RULES;
 }

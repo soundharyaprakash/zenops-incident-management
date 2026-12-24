@@ -3,8 +3,10 @@
 import React from "react";
 import Link from "next/link";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/primitives";
-import { GROUP_MAP } from "@/data/groups";
-import { SERVICE_MAP } from "@/data/services";
+import { getGroupMap, getServiceMap } from "@/services/incident-service";
+
+const GROUP_MAP = getGroupMap();
+const SERVICE_MAP = getServiceMap();
 import { formatRelativeTime } from "@/utils";
 
 /**

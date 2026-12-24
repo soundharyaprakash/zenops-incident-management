@@ -19,15 +19,24 @@ import { migrateStoreV4ToV5 } from "@/lib/migrations/v4ToV5";
 import { migrateStoreV5ToV6 } from "@/lib/migrations/v5ToV6";
 import { migrateStoreV6ToV7 } from "@/lib/migrations/v6ToV7";
 import { migrateStoreV7ToV8 } from "@/lib/migrations/v7ToV8";
+import { migrateStoreV8ToV9 } from "@/lib/migrations/v8ToV9";
+import {
+  MAX_SYSTEM_AUDIT_ENTRIES,
+  appendAuditEntry,
+  createAuditEntry,
+} from "@/lib/rules/auditLog";
 import {
   DEFAULT_BUSINESS_CALENDAR,
   recalculateOpenSlasForCalendar,
 } from "@/lib/rules/slaEngine";
 import {
+  DEFAULT_NOTIFICATION_POLICY,
+  DEFAULT_USER_NOTIFICATION_PREFS,
   MAX_DELIVERY_LOG,
   MAX_NOTIFICATIONS,
   appendCapped,
   buildNotification,
+  resolveEffectiveChannels,
 } from "@/lib/rules/notifications";
 import {
   DEFAULT_ON_CALL_SCHEDULE,
@@ -100,6 +109,11 @@ export const DEFAULT_SAVED_VIEWS = [
     id: "view-all",
     name: "All open incidents",
     filters: { states: ["New", "Assigned", "In Progress", "On Hold"] },
+  },
+  {
+    id: "view-all-incidents",
+    name: "All incidents",
+    filters: {},
   },
   {
     id: "view-my-open",
@@ -196,14 +210,17 @@ export const useIncidentStore = create(
         { id: "n-4", group: "Mentions", incidentId: "INC-000100", title: "Suresh Babu M mentioned you in INC-000100", detail: "@Karthik handling executive comms", href: "/incidents/INC-000100", read: true, at: "45m ago" },
       ],
       notificationLog: [],
+      userNotificationPrefs: { ...DEFAULT_USER_NOTIFICATION_PREFS },
       dataStewardTasks: [],
       emailRateLog: {},
       pendingEmailReviews: [],
+      systemAudit: [],
       settings: {
         priorityMatrix: { ...DEFAULT_PRIORITY_MATRIX },
         categoryTree: { ...CATEGORY_TREE },
         slaDefinitions: DEFAULT_SLA_DEFINITIONS,
         businessCalendar: { ...DEFAULT_BUSINESS_CALENDAR },
+        notificationPolicy: { ...DEFAULT_NOTIFICATION_POLICY },
         serviceSlaOverrides: {},
         routingRules: DEFAULT_ROUTING_RULES,
         onCallSchedule: DEFAULT_ON_CALL_SCHEDULE,
@@ -214,10 +231,37 @@ export const useIncidentStore = create(
       toasts: [],
 
       setActiveTenant: (tenantName) => set({ activeTenant: tenantName }),
+      setSessionUser: (account) =>
+        set((s) => {
+          const nextRole = account?.role || "Requester";
+          const nextUserId = account?.userId || ROLE_DEFAULT_USER[nextRole] || "usr-01";
+          return {
+            currentRole: nextRole,
+            currentUserId: nextUserId,
+          };
+        }),
       setRole: (role) =>
-        set({
-          currentRole: role,
-          currentUserId: ROLE_DEFAULT_USER[role] || "usr-04",
+        set((s) => {
+          const prevRole = s.currentRole;
+          const nextUserId = ROLE_DEFAULT_USER[role] || "usr-04";
+          const entry = createAuditEntry({
+            actorId: nextUserId,
+            actorName: USER_MAP[nextUserId]?.name || nextUserId,
+            role,
+            action: "system.role_switch",
+            targetType: "system",
+            targetId: "session",
+            field: "currentRole",
+            oldValue: prevRole,
+            newValue: role,
+            source: "ui",
+          });
+          const res = appendAuditEntry(s.systemAudit, entry, MAX_SYSTEM_AUDIT_ENTRIES);
+          return {
+            currentRole: role,
+            currentUserId: nextUserId,
+            systemAudit: res.entries,
+          };
         }),
       setDensity: (density) => set({ density }),
       setSidebarCollapsed: (collapsed) => set({ sidebarCollapsed: collapsed }),
@@ -258,13 +302,44 @@ export const useIncidentStore = create(
         })),
 
       emitNotification: (event, incident, ctx = {}) => {
-        const built = buildNotification(event, incident, ctx);
+        const state = get();
+        const effectiveChannels = resolveEffectiveChannels(
+          state.userNotificationPrefs,
+          state.settings?.notificationPolicy || DEFAULT_NOTIFICATION_POLICY
+        );
+        const built = buildNotification(event, incident, {
+          ...ctx,
+          channels: effectiveChannels,
+        });
         if (!built) return;
         set((s) => ({
-          notifications: appendCapped(s.notifications, built.notification, MAX_NOTIFICATIONS),
-          notificationLog: appendCapped(s.notificationLog, built.deliveryEntries, MAX_DELIVERY_LOG),
+          notifications: built.notification
+            ? appendCapped(s.notifications, built.notification, MAX_NOTIFICATIONS)
+            : s.notifications,
+          notificationLog: built.deliveryEntries.length
+            ? appendCapped(s.notificationLog, built.deliveryEntries, MAX_DELIVERY_LOG)
+            : s.notificationLog,
         }));
       },
+
+      updateUserNotificationPrefs: (prefs) =>
+        set((s) => {
+          const policy = s.settings?.notificationPolicy || DEFAULT_NOTIFICATION_POLICY;
+          const channels = resolveEffectiveChannels(prefs, policy);
+          return { userNotificationPrefs: { ...s.userNotificationPrefs, ...prefs, channels } };
+        }),
+
+      appendSystemAudit: (payload) =>
+        set((s) => {
+          const entry = createAuditEntry({
+            actorId: payload?.actorId || s.currentUserId,
+            actorName: payload?.actorName || USER_MAP[payload?.actorId || s.currentUserId]?.name || s.currentUserId,
+            role: payload?.role || s.currentRole,
+            ...payload,
+          });
+          const res = appendAuditEntry(s.systemAudit, entry, MAX_SYSTEM_AUDIT_ENTRIES);
+          return { systemAudit: res.entries };
+        }),
 
       updateSettings: (partial) =>
         set((s) => {
@@ -272,9 +347,26 @@ export const useIncidentStore = create(
           const nextIncidents = partial.businessCalendar
             ? recalculateOpenSlasForCalendar(s.incidents, nextSettings.businessCalendar)
             : s.incidents;
+          let nextAudit = s.systemAudit || [];
+          Object.keys(partial || {}).forEach((key) => {
+            const entry = createAuditEntry({
+              actorId: s.currentUserId,
+              actorName: USER_MAP[s.currentUserId]?.name || s.currentUserId,
+              role: s.currentRole,
+              action: `settings.${key}`,
+              targetType: "setting",
+              targetId: key,
+              field: key,
+              oldValue: JSON.stringify(s.settings?.[key] ?? null).slice(0, 180),
+              newValue: JSON.stringify(partial[key] ?? null).slice(0, 180),
+              source: "ui",
+            });
+            nextAudit = appendAuditEntry(nextAudit, entry, MAX_SYSTEM_AUDIT_ENTRIES).entries;
+          });
           return {
             settings: nextSettings,
             incidents: nextIncidents,
+            systemAudit: nextAudit,
           };
         }),
 
@@ -325,6 +417,20 @@ export const useIncidentStore = create(
 
       resetDemoData: () => {
         const fresh = hydrateSeedIncidents();
+        const prev = get();
+        const resetEntry = createAuditEntry({
+          actorId: prev.currentUserId,
+          actorName: USER_MAP[prev.currentUserId]?.name || prev.currentUserId,
+          role: prev.currentRole,
+          action: "system.demo_reset",
+          targetType: "system",
+          targetId: "demo-store",
+          field: "all",
+          oldValue: `${prev.incidents?.length || 0} incidents`,
+          newValue: `Reset to ${fresh.length} seed incidents`,
+          source: "ui",
+        });
+        const nextAudit = appendAuditEntry(prev.systemAudit, resetEntry, MAX_SYSTEM_AUDIT_ENTRIES).entries;
         set({
           incidents: fresh,
           nextIncidentNumber: computeInitialNextNumber(fresh),
@@ -332,6 +438,7 @@ export const useIncidentStore = create(
           dataStewardTasks: [],
           emailRateLog: {},
           pendingEmailReviews: [],
+          systemAudit: nextAudit,
           savedViews: DEFAULT_SAVED_VIEWS,
           majorBannerDismissed: false,
           settings: {
@@ -352,7 +459,7 @@ export const useIncidentStore = create(
     },
     {
       name: "zenops-incident-store-v1",
-      version: 8,
+      version: 9,
       migrate: (persistedState) => {
         if (!persistedState || typeof persistedState !== "object") return persistedState;
         const withLocEnv = {
@@ -380,7 +487,8 @@ export const useIncidentStore = create(
         });
         const v6 = migrateStoreV5ToV6(v5);
         const v7 = migrateStoreV6ToV7(v6);
-        return migrateStoreV7ToV8(v7);
+        const v8 = migrateStoreV7ToV8(v7);
+        return migrateStoreV8ToV9(v8);
       },
       storage: createJSONStorage(() => safeStorage),
       partialize: (state) => ({
@@ -391,8 +499,10 @@ export const useIncidentStore = create(
         dataStewardTasks: state.dataStewardTasks,
         emailRateLog: state.emailRateLog,
         pendingEmailReviews: state.pendingEmailReviews,
+        systemAudit: state.systemAudit,
         notifications: state.notifications,
         notificationLog: state.notificationLog,
+        userNotificationPrefs: state.userNotificationPrefs,
         currentRole: state.currentRole,
         currentUserId: state.currentUserId,
         density: state.density,

@@ -54,11 +54,6 @@ export function SectionHeader({
       </div>
 
       <div className="flex items-center gap-3 shrink-0">
-        {readingOrder && (
-          <p className="text-xs text-text-muted hidden md:block italic">
-            Reading order: {readingOrder}
-          </p>
-        )}
         {rightSlot}
         {actionLabel && actionHref && (
           <Link

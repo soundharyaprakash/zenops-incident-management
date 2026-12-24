@@ -6,6 +6,38 @@
 export const MAX_NOTIFICATIONS = 50;
 export const MAX_DELIVERY_LOG = 100;
 
+export const ALL_NOTIFICATION_CHANNELS = ["in_app", "email", "teams"];
+
+export const DEFAULT_NOTIFICATION_POLICY = {
+  allowedChannels: ["in_app", "email", "teams"],
+  maxChannelsPerUser: 3,
+};
+
+export const DEFAULT_USER_NOTIFICATION_PREFS = {
+  channels: ["in_app", "email", "teams"],
+};
+
+/**
+ * Intersect user-chosen notification channels with admin-allowed channels
+ * and enforce `maxChannelsPerUser`.
+ */
+export function resolveEffectiveChannels(userPrefs, adminPolicy) {
+  const allowed = Array.isArray(adminPolicy?.allowedChannels)
+    ? adminPolicy.allowedChannels.filter((c) => ALL_NOTIFICATION_CHANNELS.includes(c))
+    : ALL_NOTIFICATION_CHANNELS;
+  const maxAllowed = Math.max(
+    0,
+    Math.min(
+      ALL_NOTIFICATION_CHANNELS.length,
+      Number(adminPolicy?.maxChannelsPerUser ?? ALL_NOTIFICATION_CHANNELS.length)
+    )
+  );
+  const requested = Array.isArray(userPrefs?.channels)
+    ? userPrefs.channels.filter((c) => allowed.includes(c))
+    : allowed;
+  return Array.from(new Set(requested)).slice(0, maxAllowed);
+}
+
 export const NOTIFICATION_TEMPLATES = {
   created: {
     group: "Assignments",
@@ -63,22 +95,28 @@ export function buildNotification(event, incident, ctx = {}) {
   if (!tpl || !incident) return null;
   const nowIso = ctx.nowIso || new Date().toISOString();
   const id = `n-${event}-${incident.id}-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
+  const effectiveChannels = Array.isArray(ctx.channels)
+    ? ctx.channels
+    : ALL_NOTIFICATION_CHANNELS;
 
-  const notification = {
-    id,
-    event,
-    group: tpl.group,
-    incidentId: incident.id,
-    title: tpl.title(incident, ctx),
-    detail: tpl.detail(incident, ctx),
-    href: incident.isMajor ? `/incidents/major/${incident.id}` : `/incidents/${incident.id}`,
-    read: false,
-    at: "just now",
-    createdAt: nowIso,
-  };
+  const notification = effectiveChannels.includes("in_app")
+    ? {
+        id,
+        event,
+        group: tpl.group,
+        incidentId: incident.id,
+        title: tpl.title(incident, ctx),
+        detail: tpl.detail(incident, ctx),
+        href: incident.isMajor ? `/incidents/major/${incident.id}` : `/incidents/${incident.id}`,
+        read: false,
+        at: "just now",
+        createdAt: nowIso,
+      }
+    : null;
 
-  const deliveryEntries = [
-    {
+  const deliveryEntries = [];
+  if (effectiveChannels.includes("email")) {
+    deliveryEntries.push({
       id: `${id}-email`,
       channel: "email",
       event,
@@ -87,8 +125,10 @@ export function buildNotification(event, incident, ctx = {}) {
       subject: tpl.emailSubject(incident, ctx),
       sentAt: nowIso,
       status: "simulated",
-    },
-    {
+    });
+  }
+  if (effectiveChannels.includes("teams")) {
+    deliveryEntries.push({
       id: `${id}-teams`,
       channel: "teams",
       event,
@@ -97,10 +137,10 @@ export function buildNotification(event, incident, ctx = {}) {
       subject: tpl.teamsText(incident, ctx),
       sentAt: nowIso,
       status: "simulated",
-    },
-  ];
+    });
+  }
 
-  return { notification, deliveryEntries };
+  return { notification, deliveryEntries, effectiveChannels };
 }
 
 export function appendCapped(list = [], itemsToPrepend = [], max = MAX_NOTIFICATIONS) {

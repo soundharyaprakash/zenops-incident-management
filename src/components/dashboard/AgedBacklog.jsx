@@ -63,7 +63,7 @@ export function AgedBacklog({
   return (
     <section
       aria-label="Aged backlog by SLA status"
-      className="rounded-card border border-border bg-surface p-5 shadow-card space-y-4"
+      className="zen-dash-card h-full min-h-[320px] rounded-card border border-border p-5 shadow-card flex flex-col gap-4"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
@@ -84,7 +84,7 @@ export function AgedBacklog({
       </div>
 
       {loading ? (
-        <div className="space-y-3">
+        <div className="flex-1 flex flex-col justify-between gap-3">
           {Array.from({ length: 4 }).map((_, i) => (
             <div key={i} className="h-7 rounded bg-sunken animate-pulse" />
           ))}
@@ -94,7 +94,7 @@ export function AgedBacklog({
           No open backlog incidents match the selected filters.
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className="flex-1 flex flex-col justify-between gap-3">
           {rows.map((row) => {
             const barWidthPct = row.total > 0 ? Math.max(8, Math.round((row.total / maxRowTotal) * 100)) : 0;
             return (
@@ -104,7 +104,7 @@ export function AgedBacklog({
                 <div className="relative h-6 rounded-md bg-sunken overflow-visible flex items-center">
                   {row.total > 0 && (
                     <div
-                      className="h-full flex rounded-md overflow-hidden transition-all"
+                      className="zen-bar-animated h-full flex gap-[2px]"
                       style={{ width: `${barWidthPct}%` }}
                     >
                       {SLA_SEGMENTS.map((seg) => {
@@ -114,6 +114,9 @@ export function AgedBacklog({
                         const isSelected =
                           selectedAgeFilter?.bucket === row.id &&
                           selectedAgeFilter?.slaStatus === seg.key;
+                        const isHoveredSeg =
+                          hovered?.bucket === row.label && hovered?.seg === seg.label;
+                        const dimByHover = hovered && !isHoveredSeg;
 
                         return (
                           <button
@@ -132,8 +135,11 @@ export function AgedBacklog({
                               backgroundColor: seg.color,
                             }}
                             className={cn(
-                              "h-full cursor-pointer transition-opacity hover:opacity-85",
-                              selectedAgeFilter && !isSelected && "opacity-40",
+                              "h-full rounded-[4px] cursor-pointer transition-all duration-150",
+                              (selectedAgeFilter && !isSelected) || dimByHover
+                                ? "opacity-30"
+                                : "opacity-100",
+                              isHoveredSeg && "brightness-110 scale-y-[1.08]",
                               isSelected && "ring-2 ring-inset ring-white"
                             )}
                           />

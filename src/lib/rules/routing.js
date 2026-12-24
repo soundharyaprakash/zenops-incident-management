@@ -247,6 +247,12 @@ export function resolveAssignmentGroup({
   };
 }
 
+import {
+  DEFAULT_BUSINESS_CALENDAR,
+  diffBusinessMinutes,
+  resolveCalendarForSla,
+} from "./slaEngine.js";
+
 /**
  * Look up the current on-call user for a given group and escalation level.
  */
@@ -258,10 +264,17 @@ export function getOnCallAssignee(schedule = DEFAULT_ON_CALL_SCHEDULE, groupId, 
 /**
  * Determine if an unaccepted incident should escalate to the next level.
  * - Only escalates when state is "New" or "Assigned" AND no assignee has picked it up.
- * - Only escalates when the response SLA target has elapsed (not stopped).
+ * - Each next level must wait a FULL response-target period in business time after
+ *   the previous escalation (`lastEscalatedAt` if present, otherwise `slaResp.startedAt`).
+ * - Applies at most ONE level per period (never bursts L1 -> L2 -> L3 -> Vendor).
  * - Checks `incident.escalationHistory` so each level fires AT MOST ONCE (persisted across reloads).
  */
-export function evaluateEscalation(incident, nowMs = Date.now(), schedule = DEFAULT_ON_CALL_SCHEDULE) {
+export function evaluateEscalation(
+  incident,
+  nowMs = Date.now(),
+  schedule = DEFAULT_ON_CALL_SCHEDULE,
+  businessCalendar = DEFAULT_BUSINESS_CALENDAR
+) {
   if (!incident) return { shouldEscalate: false };
   if (!["New", "Assigned"].includes(incident.state) || incident.assignedToId) {
     return { shouldEscalate: false };
@@ -272,10 +285,16 @@ export function evaluateEscalation(incident, nowMs = Date.now(), schedule = DEFA
     return { shouldEscalate: false };
   }
 
-  const startMs = new Date(slaResp.startedAt).getTime();
-  const targetMs = Math.max(1, (slaResp.targetMinutes || 15) * 60_000);
-  const elapsedMs = nowMs - startMs - (slaResp.pausedTotalMs || 0);
-  if (elapsedMs < targetMs) {
+  const anchorIso = incident.lastEscalatedAt || slaResp.startedAt;
+  const anchorMs = new Date(anchorIso).getTime();
+  if (!Number.isFinite(anchorMs)) return { shouldEscalate: false };
+
+  const targetMin = Math.max(1, Number(slaResp.targetMinutes || 15));
+  const activeCal = resolveCalendarForSla(slaResp, businessCalendar);
+  const pausedMin = incident.lastEscalatedAt ? 0 : (slaResp.pausedTotalMs || 0) / 60_000;
+  const elapsedBizMin = diffBusinessMinutes(anchorMs, nowMs, activeCal) - pausedMin;
+
+  if (elapsedBizMin < targetMin) {
     return { shouldEscalate: false };
   }
 
@@ -294,6 +313,6 @@ export function evaluateEscalation(incident, nowMs = Date.now(), schedule = DEFA
     nextLevel,
     onCallUserId: onCall?.onCallUserId || null,
     shift: onCall?.shift || null,
-    reason: `Not accepted within ${slaResp.targetMinutes}m response target`,
+    reason: `Not accepted within ${targetMin}m business response target`,
   };
 }

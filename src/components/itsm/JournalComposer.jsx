@@ -11,7 +11,10 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { CANNED_RESPONSES, KNOWLEDGE_ARTICLES } from "@/data/knowledge";
+import { getCannedResponses, getKnowledgeArticles } from "@/services/incident-service";
+
+const CANNED_RESPONSES = getCannedResponses();
+const KNOWLEDGE_ARTICLES = getKnowledgeArticles();
 import { cn } from "@/utils";
 
 /**

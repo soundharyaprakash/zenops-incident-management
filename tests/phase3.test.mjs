@@ -100,6 +100,19 @@ test("on-call lookup and escalation firing only once when unaccepted past respon
   // Accepted incident (assignedToId set) must NOT escalate
   const accepted = { ...incident, assignedToId: "usr-08" };
   assert.equal(evaluateEscalation(accepted, startMs + 60 * 60_000).shouldEscalate, false);
+
+  // Burst prevention: L2 escalated 10s ago must wait another FULL 15m period before L3
+  const l2JustNow = {
+    ...incident,
+    escalationLevel: "L2",
+    escalationHistory: ["L1", "L2"],
+    lastEscalatedAt: new Date(startMs + 20 * 60_000).toISOString(),
+  };
+  assert.equal(evaluateEscalation(l2JustNow, startMs + 20 * 60_000 + 10_000).shouldEscalate, false);
+  assert.equal(evaluateEscalation(l2JustNow, startMs + 34 * 60_000).shouldEscalate, false);
+  const l3Due = evaluateEscalation(l2JustNow, startMs + 36 * 60_000);
+  assert.equal(l3Due.shouldEscalate, true);
+  assert.equal(l3Due.nextLevel, "L3");
 });
 
 test("reopening a Resolved incident does NOT count time spent in Resolved against resolution SLA", () => {

@@ -8,6 +8,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { useIncidentStore } from "@/store/useIncidentStore";
+import { isRequesterRole } from "@/lib/rules/rbacRules";
 
 const SHORTCUT_GROUPS = [
   {
@@ -41,6 +43,9 @@ const SHORTCUT_GROUPS = [
  * Keyboard shortcuts overlay triggered by `?`.
  */
 export function ShortcutOverlay({ open, onOpenChange }) {
+  const currentRole = useIncidentStore((s) => s.currentRole);
+  const isRequester = isRequesterRole(currentRole);
+
   useEffect(() => {
     const onKeyDown = (e) => {
       const tag = e.target?.tagName?.toLowerCase();
@@ -64,30 +69,35 @@ export function ShortcutOverlay({ open, onOpenChange }) {
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-4 text-xs">
-          {SHORTCUT_GROUPS.map((grp) => (
-            <div key={grp.title} className="space-y-1.5">
-              <div className="text-meta font-semibold uppercase tracking-wider text-text-muted">
-                {grp.title}
-              </div>
-              <div className="divide-y divide-border rounded-md border border-border bg-surface-2">
-                {grp.items.map((item) => (
-                  <div key={item.desc} className="flex items-center justify-between px-3 py-2">
-                    <span className="text-text">{item.desc}</span>
-                    <div className="flex items-center gap-1">
-                      {item.keys.map((k) => (
-                        <kbd
-                          key={k}
-                          className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-meta text-text"
-                        >
-                          {k}
-                        </kbd>
-                      ))}
+          {SHORTCUT_GROUPS.map((grp) => {
+            const items = isRequester
+              ? grp.items.filter((it) => !["a", "x"].includes(it.keys[0]))
+              : grp.items;
+            return (
+              <div key={grp.title} className="space-y-1.5">
+                <div className="text-meta font-semibold uppercase tracking-wider text-text-muted">
+                  {grp.title}
+                </div>
+                <div className="divide-y divide-border rounded-md border border-border bg-surface-2">
+                  {items.map((item) => (
+                    <div key={item.desc} className="flex items-center justify-between px-3 py-2">
+                      <span className="text-text">{item.desc}</span>
+                      <div className="flex items-center gap-1">
+                        {item.keys.map((k) => (
+                          <kbd
+                            key={k}
+                            className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-meta text-text"
+                          >
+                            {k}
+                          </kbd>
+                        ))}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  ))}
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </DialogContent>
     </Dialog>

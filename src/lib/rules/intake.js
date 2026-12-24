@@ -121,7 +121,39 @@ export function htmlToPlainText(input = "") {
     .replace(/\n{3,}/g, "\n\n")
     .replace(/[ \t]{2,}/g, " ")
     .trim();
-  return text;
+  return stripQuotedRepliesAndSignatures(text);
+}
+
+/**
+ * Strip quoted email replies (`On ... wrote:`, `> ...`) and common email signatures.
+ */
+export function stripQuotedRepliesAndSignatures(text = "") {
+  const lines = String(text || "").split(/\r?\n/);
+  const kept = [];
+
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i];
+    const trimmed = raw.trim();
+
+    // Standard RFC 3676 signature delimiter ("--" or "-- ")
+    if (trimmed === "--" || raw === "-- ") break;
+
+    // Common mobile/client signatures
+    if (/^sent from my (iphone|ipad|android|mobile|galaxy)/i.test(trimmed)) break;
+    if (/^get outlook for (ios|android)/i.test(trimmed)) break;
+
+    // Reply header lines
+    if (/^on .+wrote:\s*$/i.test(trimmed)) break;
+    if (/^-{2,}\s*original message\s*-{2,}$/i.test(trimmed)) break;
+    if (/^from:\s+.+@.+$/i.test(trimmed) && i > 0) break;
+
+    // Quoted lines
+    if (trimmed.startsWith(">")) continue;
+
+    kept.push(raw);
+  }
+
+  return kept.join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
 export function isAutoReplyEmail({ subject = "", headers = {} } = {}) {
@@ -138,6 +170,13 @@ export function isAutoReplyEmail({ subject = "", headers = {} } = {}) {
     .trim()
     .toLowerCase();
   if (suppress) return true;
+
+  const precedence = String(
+    headers["Precedence"] || headers["precedence"] || ""
+  )
+    .trim()
+    .toLowerCase();
+  if (["bulk", "junk", "list", "auto_reply"].includes(precedence)) return true;
 
   const subj = String(subject || "").toLowerCase();
   if (

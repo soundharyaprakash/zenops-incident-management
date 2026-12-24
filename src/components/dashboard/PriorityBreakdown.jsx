@@ -1,11 +1,28 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { ResponsiveContainer, PieChart, Pie, Cell, Tooltip } from "recharts";
+import { ResponsiveContainer, PieChart, Pie, Cell, Tooltip, Sector } from "recharts";
 import { RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PRIORITY_COLORS, formatEnInNumber } from "./dashboardUtils";
 import { cn } from "@/utils";
+
+function renderExpandedSlice(props) {
+  const { cx, cy, innerRadius, outerRadius, startAngle, endAngle, fill } = props;
+  return (
+    <Sector
+      cx={cx}
+      cy={cy}
+      innerRadius={innerRadius}
+      outerRadius={outerRadius + 6}
+      startAngle={startAngle}
+      endAngle={endAngle}
+      fill={fill}
+      cornerRadius={6}
+      style={{ transition: "all 150ms ease-out" }}
+    />
+  );
+}
 
 /**
  * Clickable Priority Donut ("Open incidents by priority", P1–P4 separated)
@@ -20,7 +37,13 @@ export function PriorityBreakdown({
   onResetFilters,
 }) {
   const [mounted, setMounted] = useState(false);
-  useEffect(() => setMounted(true), []);
+  const [animateInitial, setAnimateInitial] = useState(true);
+  const [activeIndex, setActiveIndex] = useState(-1);
+  useEffect(() => {
+    setMounted(true);
+    const t = setTimeout(() => setAnimateInitial(false), 900);
+    return () => clearTimeout(t);
+  }, []);
 
   const total = openIncidents.length;
 
@@ -51,7 +74,7 @@ export function PriorityBreakdown({
   return (
     <section
       aria-label="Open incidents by priority"
-      className="h-full min-h-[320px] rounded-card border border-border bg-surface p-5 shadow-card flex flex-col"
+      className="zen-dash-card h-full min-h-[320px] rounded-card border border-border p-5 shadow-card flex flex-col"
     >
       <div className="flex items-center justify-between mb-2">
         <div>
@@ -94,10 +117,18 @@ export function PriorityBreakdown({
                     data={data}
                     dataKey="value"
                     nameKey="name"
-                    innerRadius={48}
+                    innerRadius={50}
                     outerRadius={74}
-                    paddingAngle={2}
+                    paddingAngle={3}
+                    cornerRadius={6}
                     stroke="none"
+                    activeIndex={activeIndex >= 0 ? activeIndex : undefined}
+                    activeShape={renderExpandedSlice}
+                    onMouseEnter={(_, idx) => setActiveIndex(idx)}
+                    onMouseLeave={() => setActiveIndex(-1)}
+                    isAnimationActive={animateInitial}
+                    animationDuration={750}
+                    animationEasing="ease-out"
                     className="cursor-pointer"
                     onClick={(entry) => entry?.prio && handleToggle(entry.prio)}
                   >

@@ -38,6 +38,7 @@ export const ROLE_PERMISSIONS = {
     "incident:cancel",
     "incident:promote_major",
     "settings:read",
+    "audit:view",
   ],
   "Major Incident Manager": [
     "incident:read",
@@ -66,6 +67,7 @@ export const ROLE_PERMISSIONS = {
     "major:command",
     "settings:read",
     "settings:write",
+    "audit:view",
   ],
 };
 

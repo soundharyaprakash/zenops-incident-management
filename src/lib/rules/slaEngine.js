@@ -452,3 +452,46 @@ export function recalculateOpenSlasForCalendar(
     };
   });
 }
+
+/**
+ * Return a human-readable explanation of how an SLA due time was calculated:
+ * calendar mode, timezone, working hours, holidays falling in window, and paused minutes.
+ */
+export function explainSlaCalculation(sla, businessCalendar = DEFAULT_BUSINESS_CALENDAR, nowMs = Date.now()) {
+  if (!sla) return null;
+  const is24x7 =
+    sla.is24x7 === true || String(sla.calendar || "").toLowerCase().includes("24x7");
+  const cal = is24x7 ? CALENDAR_24X7 : businessCalendar || DEFAULT_BUSINESS_CALENDAR;
+  const startMs = sla.startedAt ? new Date(sla.startedAt).getTime() : null;
+  const dueMs = sla.dueAt ? new Date(sla.dueAt).getTime() : null;
+
+  const holidaysInWindow = [];
+  if (!is24x7 && Array.isArray(cal.holidays) && Number.isFinite(startMs) && Number.isFinite(dueMs)) {
+    const startKey = new Date(startMs).toISOString().slice(0, 10);
+    const dueKey = new Date(dueMs).toISOString().slice(0, 10);
+    for (const h of cal.holidays) {
+      if (typeof h === "string" && h >= startKey && h <= dueKey) {
+        holidaysInWindow.push(h);
+      }
+    }
+  }
+
+  let pausedMs = sla.pausedTotalMs || 0;
+  if (sla.isPaused && sla.pausedAt) {
+    pausedMs += Math.max(0, nowMs - new Date(sla.pausedAt).getTime());
+  }
+
+  return {
+    modeLabel: is24x7 ? "24×7 (all hours)" : "Business Hours",
+    calendarTimezone: cal.timezone || "Asia/Kolkata",
+    workingHoursLabel: is24x7
+      ? "00:00–24:00 daily"
+      : `${cal.startTime || "09:00"}–${cal.endTime || "17:00"}`,
+    holidaysInWindow,
+    pausedMinutes: Math.round(pausedMs / 60_000),
+    targetMinutes: sla.targetMinutes || 0,
+    startedAt: sla.startedAt || null,
+    dueAt: sla.dueAt || null,
+    isPaused: Boolean(sla.isPaused),
+  };
+}

@@ -20,6 +20,7 @@ import { cn } from "@/utils";
 export default function SlaMonitorPage() {
   const { scopedIncidents: incidents, isScopeActive } = useLocationFilter();
   const slaDefinitions = useIncidentStore((s) => s.settings.slaDefinitions);
+  const businessCalendar = useIncidentStore((s) => s.settings.businessCalendar);
   const nowMs = useTicker();
 
   const [statusFilter, setStatusFilter] = useState("all");
@@ -29,10 +30,10 @@ export default function SlaMonitorPage() {
       .filter((i) => !["Resolved", "Closed", "Cancelled"].includes(i.state))
       .map((i) => ({
         incident: i,
-        slaInfo: computeSlaStatus(i.slaResolution, nowMs),
+        slaInfo: computeSlaStatus(i.slaResolution, nowMs, businessCalendar),
       }))
       .sort((a, b) => a.slaInfo.remainingMs - b.slaInfo.remainingMs);
-  }, [incidents, nowMs]);
+  }, [incidents, nowMs, businessCalendar]);
 
   const counts = useMemo(() => {
     const c = { on_track: 0, at_risk: 0, breached: 0, paused: 0 };

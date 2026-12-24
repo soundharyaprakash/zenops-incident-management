@@ -9,7 +9,6 @@ export const PRIORITY_COLORS = {
   P2: "#F97316", // orange-500
   P3: "#94A3B8", // slate-400
   P4: "#CBD5E1", // slate-300
-  P5: "#64748B", // slate-500
 };
 
 export const SLA_BUCKET_COLORS = {

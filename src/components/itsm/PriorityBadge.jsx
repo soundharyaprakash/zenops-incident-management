@@ -6,7 +6,6 @@ import {
   ArrowUp,
   Minus,
   ArrowDown,
-  CalendarClock,
 } from "lucide-react";
 import { cn } from "@/utils";
 import { PRIORITY_META } from "@/lib/rules/calcPriority";
@@ -42,14 +41,6 @@ const PRIORITY_STYLES = {
       color: "var(--p4-fg)",
       backgroundColor: "var(--p4-bg)",
       borderColor: "var(--p4-border)",
-    },
-  },
-  5: {
-    icon: CalendarClock,
-    style: {
-      color: "var(--p5-fg)",
-      backgroundColor: "var(--p5-bg)",
-      borderColor: "var(--p5-border)",
     },
   },
 };

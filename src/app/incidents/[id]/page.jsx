@@ -60,20 +60,30 @@ import { EmptyState } from "@/components/itsm/EmptyState";
 import { OutOfScopeNotice } from "@/components/itsm/OutOfScopeNotice";
 import { useIncidentStore } from "@/store/useIncidentStore";
 import { usePermission } from "@/lib/rbac";
+import { filterIncidentForRole, isRequesterRole } from "@/lib/rules/rbacRules";
 import { useTicker } from "@/components/providers/TickerProvider";
 import { useTimezone } from "@/components/providers/TimezoneProvider";
 import {
   addJournalEntry,
+  addModuleLink,
   createIncident,
+  createIncidentFromFailedChange,
   promoteToMajor,
+  removeModuleLink,
+  submitIncidentSurvey,
   transitionIncident,
   updateIncident,
 } from "@/services/incident-service";
+import {
+  MODULE_LINK_TYPES,
+  getChangesLast7Days,
+  getRepeatIncidentsForProblem,
+} from "@/lib/rules/moduleLinks";
 import { canTransition, getPrimaryActionForState } from "@/lib/rules/stateMachine";
 import { computeSlaStatus, formatDurationMs } from "@/lib/rules/slaEngine";
 import { USER_MAP, USERS } from "@/data/users";
 import { GROUP_MAP, GROUPS } from "@/data/groups";
-import { BUSINESS_SERVICES, RESOLUTION_CODES } from "@/data/services";
+import { BUSINESS_SERVICES, RESOLUTION_CODES, SERVICE_MAP } from "@/data/services";
 import { CI_MAP, CIS } from "@/data/cis";
 import { KNOWLEDGE_ARTICLES } from "@/data/knowledge";
 import { MONITORING_ALERTS } from "@/data/alerts";
@@ -88,6 +98,8 @@ export default function IncidentWorkspacePage() {
   const incidents = useIncidentStore((s) => s.incidents);
   const settings = useIncidentStore((s) => s.settings);
   const currentUserId = useIncidentStore((s) => s.currentUserId);
+  const currentRole = useIncidentStore((s) => s.currentRole);
+  const isRequester = isRequesterRole(currentRole);
   const pushToast = useIncidentStore((s) => s.pushToast);
   const recordRecentIncident = useIncidentStore((s) => s.recordRecentIncident);
   const canPromoteMajor = usePermission("incident:promote_major");
@@ -103,9 +115,14 @@ export default function IncidentWorkspacePage() {
     return () => window.removeEventListener("scroll", onScroll);
   }, [id, recordRecentIncident]);
 
-  const incident = useMemo(
+  const rawIncident = useMemo(
     () => incidents.find((i) => i.id === id) || null,
     [incidents, id]
+  );
+
+  const incident = useMemo(
+    () => filterIncidentForRole(rawIncident, currentRole, currentUserId),
+    [rawIncident, currentRole, currentUserId]
   );
 
   const [editingTitle, setEditingTitle] = useState(false);
@@ -117,11 +134,14 @@ export default function IncidentWorkspacePage() {
   const [promoteOpen, setPromoteOpen] = useState(false);
   const [promoteMimId, setPromoteMimId] = useState("usr-07");
   const [csat, setCsat] = useState(0);
+  const [surveyComment, setSurveyComment] = useState("");
+  const [linkType, setLinkType] = useState("caused_by_change");
+  const [linkTargetId, setLinkTargetId] = useState("");
   const [activeTab, setActiveTab] = useState("activity");
 
   if (!mounted) return <WorkspaceSkeleton />;
 
-  if (!incident) {
+  if (!rawIncident) {
     return (
       <EmptyState
         title={`Incident ${id} not found`}
@@ -129,6 +149,20 @@ export default function IncidentWorkspacePage() {
         action={
           <Button asChild variant="primary" size="sm">
             <Link href="/incidents">Back to Incident Queue</Link>
+          </Button>
+        }
+      />
+    );
+  }
+
+  if (!incident) {
+    return (
+      <EmptyState
+        title="Access denied"
+        description="As a Requester, you can only view incidents you reported or are affected by."
+        action={
+          <Button asChild variant="primary" size="sm">
+            <Link href="/incidents">Back to My Incidents</Link>
           </Button>
         }
       />
@@ -172,16 +206,25 @@ export default function IncidentWorkspacePage() {
       return;
     }
     try {
-      await transitionIncident(incident.id, targetState);
+      await transitionIncident(incident.id, targetState, {
+        expectedVersion: incident.version,
+      });
       pushToast({ title: `${incident.id} moved to ${targetState}`, variant: "success" });
     } catch (err) {
-      pushToast({ title: err.message, variant: "danger" });
+      pushToast({
+        title: err.code === "VERSION_CONFLICT" ? "Version conflict" : err.message,
+        description: err.code === "VERSION_CONFLICT" ? err.message : undefined,
+        variant: "danger",
+      });
     }
   };
 
   const handleConfirmTransition = async (meta) => {
     try {
-      await transitionIncident(incident.id, meta.targetState, meta);
+      await transitionIncident(incident.id, meta.targetState, {
+        ...meta,
+        expectedVersion: incident.version,
+      });
       setTransitionOpen(false);
       pushToast({
         title: `${incident.id} moved to ${meta.targetState}`,
@@ -189,7 +232,11 @@ export default function IncidentWorkspacePage() {
         variant: "success",
       });
     } catch (err) {
-      pushToast({ title: err.message, variant: "danger" });
+      pushToast({
+        title: err.code === "VERSION_CONFLICT" ? "Version conflict" : err.message,
+        description: err.code === "VERSION_CONFLICT" ? err.message : undefined,
+        variant: "danger",
+      });
     }
   };
 
@@ -201,6 +248,19 @@ export default function IncidentWorkspacePage() {
     });
     pushToast({ title: `Cloned as ${cloned.id}`, variant: "success" });
     router.push(`/incidents/${cloned.id}`);
+  };
+
+  const safeUpdate = async (patch, successTitle) => {
+    try {
+      await updateIncident(incident.id, patch, { expectedVersion: incident.version });
+      if (successTitle) pushToast({ title: successTitle, variant: "success" });
+    } catch (err) {
+      pushToast({
+        title: err.code === "VERSION_CONFLICT" ? "Version conflict" : err.message,
+        description: err.code === "VERSION_CONFLICT" ? err.message : undefined,
+        variant: "danger",
+      });
+    }
   };
 
   return (
@@ -266,7 +326,7 @@ export default function IncidentWorkspacePage() {
                   autoFocus
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && titleDraft.trim()) {
-                      updateIncident(incident.id, { shortDescription: titleDraft.trim() });
+                      safeUpdate({ shortDescription: titleDraft.trim() });
                       setEditingTitle(false);
                     } else if (e.key === "Escape") {
                       setEditingTitle(false);
@@ -278,7 +338,7 @@ export default function IncidentWorkspacePage() {
                   variant="primary"
                   onClick={() => {
                     if (titleDraft.trim()) {
-                      updateIncident(incident.id, { shortDescription: titleDraft.trim() });
+                      safeUpdate({ shortDescription: titleDraft.trim() });
                     }
                     setEditingTitle(false);
                   }}
@@ -301,18 +361,23 @@ export default function IncidentWorkspacePage() {
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={() =>
-                updateIncident(incident.id, {
-                  assignedToId: currentUserId,
-                  state: incident.state === "New" ? "Assigned" : incident.state,
-                }).then(() => pushToast({ title: `Assigned ${incident.id} to you`, variant: "success" }))
-              }
-            >
-              <UserPlus className="h-3.5 w-3.5" /> Assign to me
-            </Button>
+            {!isRequester && (
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() =>
+                  safeUpdate(
+                    {
+                      assignedToId: currentUserId,
+                      state: incident.state === "New" ? "Assigned" : incident.state,
+                    },
+                    `Assigned ${incident.id} to you`
+                  )
+                }
+              >
+                <UserPlus className="h-3.5 w-3.5" /> Assign to me
+              </Button>
+            )}
 
             {primaryAction && (
               <Button
@@ -459,9 +524,71 @@ export default function IncidentWorkspacePage() {
                 : `${settings.autoCloseDays}d`}{" "}
               unless the caller rejects the fix.
             </span>
-            <Button size="xs" variant="secondary" onClick={() => handleStateClick("Reopened")}>
-              Reopen
-            </Button>
+            <div className="flex items-center gap-2 shrink-0">
+              <Button size="xs" variant="primary" onClick={() => handleStateClick("Closed")}>
+                Confirm resolution
+              </Button>
+              <Button size="xs" variant="secondary" onClick={() => handleStateClick("In Progress")}>
+                Reopen
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {incident.state === "Closed" && (
+          <div className="rounded-md border border-border bg-surface-2 px-3 py-2.5 text-xs space-y-2">
+            {incident.survey ? (
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-medium text-text">
+                  Satisfaction survey submitted: <strong>{incident.survey.rating}/5</strong>
+                  {incident.survey.comment ? ` — "${incident.survey.comment}"` : ""}
+                </span>
+                <span className="text-text-muted">Thank you</span>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="font-medium text-text">How was your resolution experience?</span>
+                  <span className="inline-flex items-center gap-1">
+                    {[1, 2, 3, 4, 5].map((n) => (
+                      <button
+                        key={n}
+                        type="button"
+                        onClick={() => setCsat(n)}
+                        className="cursor-pointer"
+                        aria-label={`Survey ${n} stars`}
+                      >
+                        <Star
+                          className={cn(
+                            "h-4 w-4",
+                            n <= csat ? "fill-warning text-warning" : "text-text-muted"
+                          )}
+                        />
+                      </button>
+                    ))}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Input
+                    value={surveyComment}
+                    onChange={(e) => setSurveyComment(e.target.value)}
+                    placeholder="Optional feedback…"
+                    className="h-7 w-44 text-xs"
+                  />
+                  <Button
+                    size="xs"
+                    variant="primary"
+                    disabled={csat < 1}
+                    onClick={async () => {
+                      await submitIncidentSurvey(incident.id, { rating: csat, comment: surveyComment });
+                      pushToast({ title: "Survey submitted", variant: "success" });
+                    }}
+                  >
+                    Submit
+                  </Button>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -511,7 +638,7 @@ export default function IncidentWorkspacePage() {
               <label className="block text-text-muted mb-1">Business service</label>
               <select
                 value={incident.businessServiceId || ""}
-                onChange={(e) => updateIncident(incident.id, { businessServiceId: e.target.value })}
+                onChange={(e) => safeUpdate({ businessServiceId: e.target.value })}
                 className="h-7 w-full rounded border border-border bg-surface px-2 text-xs"
               >
                 {BUSINESS_SERVICES.map((s) => (
@@ -523,7 +650,7 @@ export default function IncidentWorkspacePage() {
               <label className="block text-text-muted mb-1">Configuration item</label>
               <select
                 value={incident.ciId || ""}
-                onChange={(e) => updateIncident(incident.id, { ciId: e.target.value })}
+                onChange={(e) => safeUpdate({ ciId: e.target.value })}
                 className="h-7 w-full rounded border border-border bg-surface px-2 text-xs"
               >
                 <option value="">None</option>
@@ -547,7 +674,7 @@ export default function IncidentWorkspacePage() {
               <select
                 value={incident.assignmentGroupId || ""}
                 onChange={(e) =>
-                  updateIncident(incident.id, {
+                  safeUpdate({
                     assignmentGroupId: e.target.value,
                     assignedToId: null,
                   })
@@ -564,7 +691,7 @@ export default function IncidentWorkspacePage() {
               <select
                 value={incident.assignedToId || ""}
                 onChange={(e) =>
-                  updateIncident(incident.id, { assignedToId: e.target.value || null })
+                  safeUpdate({ assignedToId: e.target.value || null })
                 }
                 className="h-7 w-full rounded border border-border bg-surface px-2 text-xs"
               >
@@ -613,17 +740,22 @@ export default function IncidentWorkspacePage() {
                 Activity ({(incident.journal || []).length})
               </TabsTrigger>
               <TabsTrigger value="resolution">Resolution</TabsTrigger>
-              <TabsTrigger value="related">
-                Related ({childIncidents.length + linkedAlerts.length})
-              </TabsTrigger>
+              {!isRequester && (
+                <TabsTrigger value="related">
+                  Related ({childIncidents.length + linkedAlerts.length + (incident.moduleLinks || []).length})
+                </TabsTrigger>
+              )}
               <TabsTrigger value="sla">SLA</TabsTrigger>
-              <TabsTrigger value="audit">
-                Audit ({(incident.audit || []).length})
-              </TabsTrigger>
+              {!isRequester && (
+                <TabsTrigger value="audit">
+                  Audit ({(incident.audit || []).length})
+                </TabsTrigger>
+              )}
             </TabsList>
 
             <TabsContent value="activity" className="space-y-3">
               <JournalComposer
+                allowWorkNotes={!isRequester}
                 showSimulateCaller={incident.state === "On Hold"}
                 onSimulateCallerReply={async () => {
                   await addJournalEntry(incident.id, {
@@ -650,7 +782,7 @@ export default function IncidentWorkspacePage() {
                 {[
                   { id: "all", label: "All" },
                   { id: "comment", label: "Comments" },
-                  { id: "work_note", label: "Work notes" },
+                  ...(!isRequester ? [{ id: "work_note", label: "Work notes" }] : []),
                 ].map((f) => (
                   <button
                     key={f.id}
@@ -685,7 +817,7 @@ export default function IncidentWorkspacePage() {
                 </label>
                 <Textarea
                   value={incident.workaround || ""}
-                  onChange={(e) => updateIncident(incident.id, { workaround: e.target.value })}
+                  onChange={(e) => safeUpdate({ workaround: e.target.value })}
                   rows={2}
                 />
               </div>
@@ -695,7 +827,7 @@ export default function IncidentWorkspacePage() {
                 </label>
                 <select
                   value={incident.resolutionCode || ""}
-                  onChange={(e) => updateIncident(incident.id, { resolutionCode: e.target.value })}
+                  onChange={(e) => safeUpdate({ resolutionCode: e.target.value })}
                   className="h-8 w-full rounded-md border border-border bg-surface px-2.5 text-[13px]"
                 >
                   <option value="">Select resolution code…</option>
@@ -710,7 +842,7 @@ export default function IncidentWorkspacePage() {
                 </label>
                 <Textarea
                   value={incident.resolutionNotes || ""}
-                  onChange={(e) => updateIncident(incident.id, { resolutionNotes: e.target.value })}
+                  onChange={(e) => safeUpdate({ resolutionNotes: e.target.value })}
                   rows={4}
                   placeholder="Document root cause and verification steps…"
                 />
@@ -746,6 +878,7 @@ export default function IncidentWorkspacePage() {
               </div>
             </TabsContent>
 
+            {!isRequester && (
             <TabsContent value="related" className="space-y-4 text-xs">
               {incident.parentId && (
                 <div className="rounded-md border border-border bg-surface-2 p-3 flex items-center justify-between">
@@ -758,6 +891,110 @@ export default function IncidentWorkspacePage() {
                   <GitBranch className="h-4 w-4 text-text-muted" />
                 </div>
               )}
+
+              {/* Typed Module Links (Phase 7) */}
+              <div className="rounded-md border border-border p-3 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold text-text">Typed Module Links</span>
+                  <Button
+                    size="xs"
+                    variant="secondary"
+                    onClick={async () => {
+                      const chgId = `CHG-${String(Math.floor(100000 + Math.random() * 899999))}`;
+                      const created = await createIncidentFromFailedChange({
+                        changeId: chgId,
+                        title: `Deployment rollback on ${ci?.name || "service"}`,
+                        ciId: incident.ciId,
+                        businessServiceId: incident.businessServiceId,
+                      });
+                      pushToast({ title: `Simulated failed change ${chgId} → opened ${created.id}`, variant: "warning" });
+                    }}
+                  >
+                    Simulate failed change → incident
+                  </Button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={linkType}
+                    onChange={(e) => setLinkType(e.target.value)}
+                    className="h-7 rounded border border-border bg-surface px-2 text-xs"
+                  >
+                    {MODULE_LINK_TYPES.map((lt) => (
+                      <option key={lt.id} value={lt.id}>{lt.label}</option>
+                    ))}
+                  </select>
+                  <Input
+                    value={linkTargetId}
+                    onChange={(e) => setLinkTargetId(e.target.value)}
+                    placeholder="e.g. CHG-000321, PRB-000045, REQ-001, KB-104"
+                    className="h-7 w-64 text-xs"
+                  />
+                  <Button
+                    size="xs"
+                    variant="primary"
+                    onClick={async () => {
+                      try {
+                        await addModuleLink(incident.id, { type: linkType, targetId: linkTargetId });
+                        setLinkTargetId("");
+                        pushToast({ title: "Link added & audited", variant: "success" });
+                      } catch (err) {
+                        pushToast({ title: err.message, variant: "danger" });
+                      }
+                    }}
+                  >
+                    Add link
+                  </Button>
+                </div>
+
+                {(incident.moduleLinks || []).length > 0 ? (
+                  <div className="divide-y divide-border rounded border border-border bg-surface-2">
+                    {incident.moduleLinks.map((lnk) => (
+                      <div key={lnk.id} className="flex items-center justify-between gap-2 px-2.5 py-1.5">
+                        <div className="min-w-0">
+                          <span className="rounded bg-surface border border-border px-1.5 py-0.5 text-[10px] font-medium mr-1.5">
+                            {MODULE_LINK_TYPES.find((t) => t.id === lnk.type)?.label || lnk.type}
+                          </span>
+                          <span className="font-mono font-semibold text-primary">{lnk.targetId}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await removeModuleLink(incident.id, lnk.id);
+                            pushToast({ title: "Link removed & audited", variant: "success" });
+                          }}
+                          className="text-danger hover:underline cursor-pointer text-[11px]"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="text-text-muted text-[11px]">No typed module links yet.</div>
+                )}
+              </div>
+
+              {/* Repeat incidents for Problem correlation */}
+              {(() => {
+                const repeats = getRepeatIncidentsForProblem(incidents, incident).slice(0, 5);
+                if (!repeats.length) return null;
+                return (
+                  <div className="rounded-md border border-border p-3 space-y-2">
+                    <div className="font-semibold text-text">
+                      Repeat Incidents (same CI or category) · {repeats.length}
+                    </div>
+                    <div className="divide-y divide-border rounded border border-border bg-surface-2">
+                      {repeats.map((rep) => (
+                        <Link key={rep.id} href={`/incidents/${rep.id}`} className="flex items-center justify-between gap-2 px-2.5 py-1.5 hover:bg-surface">
+                          <span className="truncate"><span className="font-mono text-primary">{rep.id}</span> · {rep.shortDescription}</span>
+                          <StateBadge state={rep.state} />
+                        </Link>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
 
               {childIncidents.length > 0 && (
                 <div>
@@ -813,6 +1050,7 @@ export default function IncidentWorkspacePage() {
                 </div>
               )}
             </TabsContent>
+            )}
 
             <TabsContent value="sla" className="space-y-3 text-xs">
               {[incident.slaResponse, incident.slaResolution].map((sla) => {
@@ -848,9 +1086,11 @@ export default function IncidentWorkspacePage() {
               })}
             </TabsContent>
 
-            <TabsContent value="audit">
-              <AuditTimeline audit={incident.audit || []} recordId={incident.id} />
-            </TabsContent>
+            {!isRequester && (
+              <TabsContent value="audit">
+                <AuditTimeline audit={incident.audit || []} recordId={incident.id} />
+              </TabsContent>
+            )}
           </Tabs>
         </section>
 
@@ -873,31 +1113,57 @@ export default function IncidentWorkspacePage() {
               </div>
             )}
 
-            {/* CI Card + Dependency Graph */}
-            <div className="rounded-lg border border-border bg-surface p-3.5 space-y-2.5">
-              <div className="flex items-center justify-between">
-                <span className="font-semibold uppercase tracking-wider text-[10px] text-text-muted">
-                  Configuration Item
-                </span>
-                {ci && (
-                  <span className="font-mono text-[11px] font-semibold text-accent">
-                    Trust {ci.trustScore}%
+            {/* CI Card + Dependency Graph (hidden from Requesters) */}
+            {!isRequester && (
+              <div className="rounded-lg border border-border bg-surface p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold uppercase tracking-wider text-[10px] text-text-muted">
+                    Configuration Item
                   </span>
+                  {ci && (
+                    <span className="font-mono text-[11px] font-semibold text-accent">
+                      Trust {ci.trustScore}%
+                    </span>
+                  )}
+                </div>
+                {incident.ciId && !ci ? (
+                  <div className="rounded border border-warning-border bg-warning-bg/30 p-2.5 text-[11px] text-warning">
+                    Linked CI <span className="font-mono font-semibold">{incident.ciId}</span> was not found in the CMDB (missing or deleted).
+                  </div>
+                ) : (
+                  <>
+                    <CiChip ciId={incident.ciId} />
+                    {ci && (
+                      <div className="grid grid-cols-2 gap-1.5 text-[11px] text-text-muted">
+                        <div>Owner: <span className="text-text">{USER_MAP[ci.ownerId]?.name || "—"}</span></div>
+                        <div>Group: <span className="text-text">{GROUP_MAP[ci.supportGroupId]?.name || "—"}</span></div>
+                        <div>Criticality: <span className="text-text">{ci.environment === "Production" ? "Tier 1 (High)" : "Tier 2"}</span></div>
+                        <div>Impacted: <span className="text-text">{SERVICE_MAP[ci.businessServiceId]?.name || "—"}</span></div>
+                      </div>
+                    )}
+                    <MiniDependencyGraph ciId={incident.ciId} height={190} />
+                    {ci && (() => {
+                      const recent7d = getChangesLast7Days(ci, nowMs);
+                      if (!recent7d.length) return (
+                        <div className="text-[11px] text-text-muted">No changes in the last 7 days.</div>
+                      );
+                      return (
+                        <div className="pt-1 space-y-1">
+                          <div className="text-[11px] font-semibold text-text-muted">
+                            Changes (last 7 days)
+                          </div>
+                          {recent7d.map((chg) => (
+                            <div key={chg.id} className="rounded border border-border bg-surface-2 px-2 py-1 text-[11px]">
+                              <span className="font-mono text-primary">{chg.id}</span> · {chg.title}
+                            </div>
+                          ))}
+                        </div>
+                      );
+                    })()}
+                  </>
                 )}
               </div>
-              <CiChip ciId={incident.ciId} />
-              <MiniDependencyGraph ciId={incident.ciId} height={190} />
-              {ci?.recentChanges?.length > 0 && (
-                <div className="pt-1 space-y-1">
-                  <div className="text-[11px] font-semibold text-text-muted">Recent Changes</div>
-                  {ci.recentChanges.map((chg) => (
-                    <div key={chg.id} className="rounded border border-border bg-surface-2 px-2 py-1 text-[11px]">
-                      <span className="font-mono text-primary">{chg.id}</span> · {chg.title}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+            )}
 
             {/* Suggested Knowledge */}
             <div className="rounded-lg border border-border bg-surface p-3.5 space-y-2">

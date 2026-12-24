@@ -49,7 +49,7 @@ export function generateSeedIncidents(nowMs = Date.now()) {
 
     const impact = ((idx % 3) + 1);
     const urgency = (((idx + 1) % 3) + 1);
-    const priority = idx % 19 === 0 ? 5 : calcPriority(impact, urgency);
+    const priority = calcPriority(impact, urgency);
 
     const stateCycle = [
       "New",
@@ -920,7 +920,7 @@ export function generateSeedIncidents(nowMs = Date.now()) {
     priority: 3,
     priorityOverridden: false,
     priorityOverrideReason: "",
-    state: "Reopened",
+    state: "In Progress",
     onHoldReason: "",
     onHoldUntil: null,
     assignmentGroupId: "grp-net",

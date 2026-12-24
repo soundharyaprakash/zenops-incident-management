@@ -32,6 +32,7 @@ import { ENVIRONMENT_OPTIONS, ZENDEV_LOCATION_NODES } from "@/lib/location/locat
 import { GROUPS, GROUP_MAP } from "@/data/groups";
 import { useIncidentStore } from "@/store/useIncidentStore";
 import { calcPriority, IMPACT_OPTIONS, URGENCY_OPTIONS } from "@/lib/rules/calcPriority";
+import { resolveAssignmentGroup } from "@/lib/rules/routing";
 import { createIncident, getAiCategorization, getCreateAssistSuggestions } from "@/services/incident-service";
 import { cn } from "@/utils";
 
@@ -97,6 +98,7 @@ export default function CreateIncidentPage() {
   const [attachedKbIds, setAttachedKbIds] = useState([]);
   const [userTouchedLocation, setUserTouchedLocation] = useState(false);
   const [userTouchedEnv, setUserTouchedEnv] = useState(false);
+  const [userTouchedGroup, setUserTouchedGroup] = useState(false);
   const [routingHint, setRoutingHint] = useState("Routed by: CI support group");
   const [attachments, setAttachments] = useState([]);
 
@@ -112,17 +114,23 @@ export default function CreateIncidentPage() {
   const calculatedPriority = calcPriority(impact, urgency, settings.priorityMatrix);
   const effectivePriority = priorityOverridden ? Number(priorityOverride) : calculatedPriority;
 
-  // Auto-route assignment group when CI or Service changes
+  // Auto-route assignment group when CI changes (never overwrite a manually chosen group)
   const handleCiChange = (nextCiId) => {
     setValue("ciId", nextCiId);
     const ciObj = CI_MAP[nextCiId];
-    if (ciObj?.supportGroupId) {
-      setValue("assignmentGroupId", ciObj.supportGroupId);
-      setValue("assignedToId", "");
-      setRoutingHint(`Routed by: CI support group (${GROUP_MAP[ciObj.supportGroupId]?.name})`);
-    }
     if (ciObj?.businessServiceId) {
       setValue("businessServiceId", ciObj.businessServiceId);
+    }
+    if (!userTouchedGroup) {
+      const route = resolveAssignmentGroup({
+        ci: ciObj,
+        service: ciObj?.businessServiceId ? SERVICE_MAP[ciObj.businessServiceId] : selectedService,
+        category,
+        routingRules: settings.routingRules,
+      });
+      setValue("assignmentGroupId", route.groupId);
+      setValue("assignedToId", "");
+      setRoutingHint(`Routed by: ${route.ruleName}`);
     }
     if (!userTouchedLocation) {
       setValue("locationId", ciObj?.locationId ?? "");
@@ -632,7 +640,6 @@ export default function CreateIncidentPage() {
                       <option value={2}>P2 High</option>
                       <option value={3}>P3 Moderate</option>
                       <option value={4}>P4 Low</option>
-                      <option value={5}>P5 Planning</option>
                     </select>
                   </div>
                   <div>
@@ -665,6 +672,7 @@ export default function CreateIncidentPage() {
                   <select
                     value={assignmentGroupId}
                     onChange={(e) => {
+                      setUserTouchedGroup(true);
                       setValue("assignmentGroupId", e.target.value);
                       setValue("assignedToId", "");
                       setRoutingHint("Manually selected group");

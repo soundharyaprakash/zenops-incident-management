@@ -114,6 +114,7 @@ function DashboardContent() {
   const filterSelectRef = useRef(null);
 
   const { scopedIncidents: incidents, scopedAlerts: alerts, isScopeActive } = useLocationFilter();
+  const businessCalendar = useIncidentStore((s) => s.settings.businessCalendar);
   const pushToast = useIncidentStore((s) => s.pushToast);
 
   const [rangeDays, setRangeDays] = useState(() => Number(searchParams.get("days")) || 90);
@@ -286,7 +287,7 @@ function DashboardContent() {
     let breaching1hCount = 0;
 
     filtered.forEach((i) => {
-      const info = computeSlaStatus(i.slaResolution, nowMs);
+      const info = computeSlaStatus(i.slaResolution, nowMs, businessCalendar);
       slaChecked += 1;
       if (!info.isBreached) slaMetCount += 1;
       const isOpen = !["Resolved", "Closed", "Cancelled"].includes(i.state);
@@ -361,7 +362,7 @@ function DashboardContent() {
       degradedServicesCount: degradedSvcIds.size,
       topServicesCost,
     };
-  }, [filtered, nowMs]);
+  }, [filtered, nowMs, businessCalendar]);
 
   const prevStats = useMemo(() => {
     if (!prevWindowIncidents.length) return null;
@@ -691,7 +692,6 @@ function DashboardContent() {
             <option value={2}>P2 – High</option>
             <option value={3}>P3 – Moderate</option>
             <option value={4}>P4 – Low</option>
-            <option value={5}>P5 – Planning</option>
           </select>
 
           <Button
@@ -960,7 +960,7 @@ function DashboardContent() {
       <section className="space-y-3" aria-label="Backlog and priority spread">
         <SectionHeader
           title="Backlog & Priority Spread"
-          readingOrder="Where are aged open tickets sitting by SLA state and P1–P5 priority"
+          readingOrder="Where are aged open tickets sitting by SLA state and P1–P4 priority"
         />
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
           <div className="lg:col-span-7">

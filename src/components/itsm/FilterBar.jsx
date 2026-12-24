@@ -135,7 +135,7 @@ export function FilterBar({
                   Priority
                 </div>
                 <div className="flex flex-wrap gap-1">
-                  {[1, 2, 3, 4, 5].map((p) => {
+                  {[1, 2, 3, 4].map((p) => {
                     const active = (filters.priorities || []).includes(p);
                     return (
                       <button

@@ -17,7 +17,7 @@ import { BLUE_ACCENT, formatEnInNumber } from "./dashboardUtils";
  */
 export function KpiDetailDrawer({ open, onOpenChange, kpi, incidents = [], dailyData = [] }) {
   const byPriority = useMemo(() => {
-    return [1, 2, 3, 4, 5].map((p) => ({
+    return [1, 2, 3, 4].map((p) => ({
       priority: p,
       count: incidents.filter((i) => i.priority === p).length,
     }));

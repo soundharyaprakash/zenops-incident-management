@@ -2,11 +2,22 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { Activity, ChevronDown, ChevronRight, Copy, Sliders, X } from "lucide-react";
+import { Activity, ChevronDown, ChevronRight, Copy, Mail, Sliders, X, Zap, Database } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input, Textarea } from "@/components/ui/input";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { CiChip } from "@/components/itsm/CiChip";
-import { EVENT_RULES, MONITORING_ALERTS } from "@/data/alerts";
+import { EmptyState } from "@/components/itsm/EmptyState";
+import { EVENT_RULES } from "@/data/alerts";
 import { GROUP_MAP } from "@/data/groups";
+import { isRequesterRole } from "@/lib/rules/rbacRules";
+import { simulateAlertIntake, simulateInboundEmail } from "@/services/incident-service";
 import { useTimezone } from "@/components/providers/TimezoneProvider";
 import { useLocationFilter } from "@/components/providers/LocationProvider";
 import { ScopeEmptyState } from "@/components/itsm/ScopeEmptyState";
@@ -16,13 +27,103 @@ import { useIncidentStore } from "@/store/useIncidentStore";
 export default function MonitoringAlertsPage() {
   const { formatDateTime } = useTimezone();
   const { scopedAlerts, isScopeActive } = useLocationFilter();
+  const currentRole = useIncidentStore((s) => s.currentRole);
+  const dataStewardTasks = useIncidentStore((s) => s.dataStewardTasks || []);
+  const pendingEmailReviews = useIncidentStore((s) => s.pendingEmailReviews || []);
   const [expandedId, setExpandedId] = useState(null);
   const [rulesOpen, setRulesOpen] = useState(false);
+  const [alertOpen, setAlertOpen] = useState(false);
+  const [emailOpen, setEmailOpen] = useState(false);
   const pushToast = useIncidentStore((s) => s.pushToast);
+
+  // Simulate Alert form state
+  const [alertForm, setAlertForm] = useState({
+    source: "Prometheus",
+    severity: "Critical",
+    status: "firing",
+    hostname: "Web-Server-PRD-03",
+    metric: "CPU saturation > 98%",
+    fingerprint: "prom:web-prd-03:cpu-high",
+  });
+
+  // Simulate Email form state
+  const [emailForm, setEmailForm] = useState({
+    from: "external.guest@partner.example",
+    subject: "Cannot access VPN portal",
+    bodyHtml: "<p>Hi team,<br/>Please help with <b>VPN login</b>.<script>alert('xss')</script></p>",
+    inReplyTo: "",
+    isAutoReply: false,
+  });
+
+  if (isRequesterRole(currentRole)) {
+    return (
+      <EmptyState
+        title="Access denied"
+        description="Requesters do not have permission to access monitoring alerts or event intake."
+        action={
+          <Button asChild variant="primary" size="sm">
+            <Link href="/incidents">Back to My Incidents</Link>
+          </Button>
+        }
+      />
+    );
+  }
+
+  const handleSimulateAlert = async () => {
+    try {
+      const res = await simulateAlertIntake(alertForm);
+      const msgMap = {
+        created: `Created ${res.incident?.id} (P${res.incident?.priority})`,
+        grouped_under_parent: `Grouped ${res.incident?.id} under parent ${res.parent?.id}`,
+        deduplicated: `Occurrence added to ${res.incident?.id} (#${res.incident?.occurrenceCount})`,
+        auto_closed: `Auto-closed ${res.incident?.id} (no human acceptance yet)`,
+        skipped_accepted: `Kept ${res.incident?.id} open (already accepted by an agent)`,
+        no_open_match: "No open incident matched that fingerprint",
+      };
+      pushToast({
+        title: msgMap[res.action] || "Alert processed",
+        description: res.stewardTask
+          ? `Unknown hostname "${res.stewardTask.hostname}" — Data Steward task ${res.stewardTask.id} created.`
+          : undefined,
+        variant: res.stewardTask ? "warning" : "success",
+      });
+      setAlertOpen(false);
+    } catch (err) {
+      pushToast({ title: err.message, variant: "danger" });
+    }
+  };
+
+  const handleSimulateEmail = async () => {
+    try {
+      const res = await simulateInboundEmail({
+        from: emailForm.from,
+        subject: emailForm.subject,
+        bodyHtml: emailForm.bodyHtml,
+        inReplyTo: emailForm.inReplyTo,
+        headers: emailForm.isAutoReply ? { "Auto-Submitted": "auto-replied" } : {},
+      });
+      const msgMap = {
+        ignored_auto_reply: "Ignored auto-reply email",
+        rate_limited: `Rate limit reached for ${res.senderEmail}`,
+        threaded_by_message_id: `Threaded reply into ${res.incident?.id} (by Message-ID)`,
+        threaded_by_number: `Threaded reply into ${res.incident?.id} (by ticket number)`,
+        created: `Created ${res.incident?.id} from email`,
+        created_guest: `Created ${res.incident?.id} for guest requester`,
+      };
+      pushToast({
+        title: msgMap[res.action] || "Email processed",
+        description: res.plainTextBody ? `Sanitized text: ${res.plainTextBody.slice(0, 80)}` : undefined,
+        variant: res.action === "rate_limited" ? "danger" : res.action === "ignored_auto_reply" ? "warning" : "success",
+      });
+      setEmailOpen(false);
+    } catch (err) {
+      pushToast({ title: err.message, variant: "danger" });
+    }
+  };
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-lg font-semibold text-text flex items-center gap-2">
             <Activity className="h-5 w-5 text-primary" />
@@ -33,10 +134,61 @@ export default function MonitoringAlertsPage() {
           </p>
         </div>
 
-        <Button size="sm" variant="secondary" onClick={() => setRulesOpen(true)}>
-          <Sliders className="h-3.5 w-3.5" /> Event Rules
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" variant="primary" onClick={() => setAlertOpen(true)}>
+            <Zap className="h-3.5 w-3.5" /> Simulate alert
+          </Button>
+          <Button size="sm" variant="secondary" onClick={() => setEmailOpen(true)}>
+            <Mail className="h-3.5 w-3.5" /> Simulate email
+          </Button>
+          <Button size="sm" variant="secondary" onClick={() => setRulesOpen(true)}>
+            <Sliders className="h-3.5 w-3.5" /> Event Rules
+          </Button>
+        </div>
       </div>
+
+      {dataStewardTasks.length > 0 && (
+        <div className="rounded-lg border border-warning-border bg-warning-bg/30 p-3 space-y-2">
+          <div className="text-xs font-semibold text-warning flex items-center gap-1.5">
+            <Database className="h-3.5 w-3.5" />
+            Data Steward Tasks ({dataStewardTasks.length})
+          </div>
+          <div className="space-y-1.5 text-xs">
+            {dataStewardTasks.slice(0, 5).map((task) => (
+              <div key={task.id} className="flex flex-wrap items-center justify-between gap-2 rounded border border-warning-border/60 bg-surface px-2.5 py-1.5">
+                <span>
+                  <span className="font-mono font-semibold">{task.id}</span> · Unknown CI hostname{" "}
+                  <span className="font-mono text-danger">{task.hostname}</span> ({task.alertSource})
+                </span>
+                <Link href={`/incidents/${task.incidentId}`} className="font-mono text-primary hover:underline">
+                  {task.incidentId} →
+                </Link>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {pendingEmailReviews.length > 0 && (
+        <div className="rounded-lg border border-info-border bg-info-bg/20 p-3 space-y-2">
+          <div className="text-xs font-semibold text-info flex items-center gap-1.5">
+            <Mail className="h-3.5 w-3.5" />
+            Pending Email Reviews ({pendingEmailReviews.length})
+          </div>
+          <div className="space-y-1.5 text-xs">
+            {pendingEmailReviews.slice(0, 5).map((rev) => (
+              <div key={rev.id} className="flex flex-wrap items-center justify-between gap-2 rounded border border-border bg-surface px-2.5 py-1.5">
+                <span className="truncate">
+                  <span className="font-mono font-semibold">{rev.from}</span> → {rev.subject} ({rev.reason})
+                </span>
+                <Link href={`/incidents/${rev.incidentId}`} className="font-mono text-primary hover:underline">
+                  {rev.incidentId} →
+                </Link>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {scopedAlerts.length === 0 && isScopeActive ? (
         <ScopeEmptyState entity="alerts" />
@@ -158,6 +310,134 @@ export default function MonitoringAlertsPage() {
           </div>
         </div>
       )}
+
+      {/* Simulate Alert Dialog */}
+      <Dialog open={alertOpen} onOpenChange={setAlertOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Simulate Monitoring Alert</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-2.5 text-xs">
+            <div className="grid grid-cols-2 gap-2">
+              <label className="space-y-1">
+                <span className="text-text-muted">Source</span>
+                <select
+                  value={alertForm.source}
+                  onChange={(e) => setAlertForm((f) => ({ ...f, source: e.target.value }))}
+                  className="h-8 w-full rounded border border-border bg-surface px-2"
+                >
+                  <option>Prometheus</option>
+                  <option>Datadog</option>
+                  <option>Zabbix</option>
+                  <option>Webhook</option>
+                </select>
+              </label>
+              <label className="space-y-1">
+                <span className="text-text-muted">Severity</span>
+                <select
+                  value={alertForm.severity}
+                  onChange={(e) => setAlertForm((f) => ({ ...f, severity: e.target.value }))}
+                  className="h-8 w-full rounded border border-border bg-surface px-2"
+                >
+                  <option>Critical</option>
+                  <option>High</option>
+                  <option>Warning</option>
+                  <option>Low</option>
+                </select>
+              </label>
+            </div>
+            <label className="block space-y-1">
+              <span className="text-text-muted">Status</span>
+              <select
+                value={alertForm.status}
+                onChange={(e) => setAlertForm((f) => ({ ...f, status: e.target.value }))}
+                className="h-8 w-full rounded border border-border bg-surface px-2"
+              >
+                <option value="firing">Firing (create / deduplicate / group)</option>
+                <option value="resolved">Resolved (auto-close if unaccepted)</option>
+              </select>
+            </label>
+            <label className="block space-y-1">
+              <span className="text-text-muted">Hostname (try an unknown host for Data Steward task)</span>
+              <Input
+                value={alertForm.hostname}
+                onChange={(e) => setAlertForm((f) => ({ ...f, hostname: e.target.value }))}
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-text-muted">Metric / Title</span>
+              <Input
+                value={alertForm.metric}
+                onChange={(e) => setAlertForm((f) => ({ ...f, metric: e.target.value }))}
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-text-muted">Fingerprint</span>
+              <Input
+                value={alertForm.fingerprint}
+                onChange={(e) => setAlertForm((f) => ({ ...f, fingerprint: e.target.value }))}
+              />
+            </label>
+          </div>
+          <DialogFooter>
+            <Button variant="secondary" onClick={() => setAlertOpen(false)}>Cancel</Button>
+            <Button variant="primary" onClick={handleSimulateAlert}>Send alert</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Simulate Inbound Email Dialog */}
+      <Dialog open={emailOpen} onOpenChange={setEmailOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Simulate Inbound Email</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-2.5 text-xs">
+            <label className="block space-y-1">
+              <span className="text-text-muted">From</span>
+              <Input
+                value={emailForm.from}
+                onChange={(e) => setEmailForm((f) => ({ ...f, from: e.target.value }))}
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-text-muted">Subject (include [INC-000101] to thread reply)</span>
+              <Input
+                value={emailForm.subject}
+                onChange={(e) => setEmailForm((f) => ({ ...f, subject: e.target.value }))}
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-text-muted">HTML Body (converted to plain text)</span>
+              <Textarea
+                rows={4}
+                value={emailForm.bodyHtml}
+                onChange={(e) => setEmailForm((f) => ({ ...f, bodyHtml: e.target.value }))}
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-text-muted">In-Reply-To Message-ID (optional)</span>
+              <Input
+                value={emailForm.inReplyTo}
+                onChange={(e) => setEmailForm((f) => ({ ...f, inReplyTo: e.target.value }))}
+                placeholder="msg-..."
+              />
+            </label>
+            <label className="flex items-center gap-2 pt-1 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={emailForm.isAutoReply}
+                onChange={(e) => setEmailForm((f) => ({ ...f, isAutoReply: e.target.checked }))}
+              />
+              <span>Mark as Auto-Submitted / Out of Office</span>
+            </label>
+          </div>
+          <DialogFooter>
+            <Button variant="secondary" onClick={() => setEmailOpen(false)}>Cancel</Button>
+            <Button variant="primary" onClick={handleSimulateEmail}>Process email</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

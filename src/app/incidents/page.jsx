@@ -257,18 +257,25 @@ function IncidentQueueContent() {
   const handleBulkAssignMe = async () => {
     const snapshots = selectedIds.map((id) => {
       const inc = items.find((i) => i.id === id);
-      return { id, prevAssignee: inc?.assignedToId || null };
+      return { id, prevAssignee: inc?.assignedToId || null, version: inc?.version };
     });
-    for (const id of selectedIds) {
-      await updateIncident(id, { assignedToId: currentUserId });
+    let conflicts = 0;
+    for (const s of snapshots) {
+      try {
+        await updateIncident(s.id, { assignedToId: currentUserId }, { expectedVersion: s.version });
+      } catch (err) {
+        if (err.code === "VERSION_CONFLICT") conflicts++;
+      }
     }
     setRowSelection({});
     pushToast({
-      title: `Assigned ${selectedIds.length} incidents to you`,
-      variant: "success",
+      title: conflicts
+        ? `Assigned ${selectedIds.length - conflicts} (${conflicts} version conflict)`
+        : `Assigned ${selectedIds.length} incidents to you`,
+      variant: conflicts ? "warning" : "success",
       onUndo: async () => {
         for (const s of snapshots) {
-          await updateIncident(s.id, { assignedToId: s.prevAssignee });
+          await updateIncident(s.id, { assignedToId: s.prevAssignee }).catch(() => {});
         }
       },
     });
@@ -277,33 +284,50 @@ function IncidentQueueContent() {
   const handleBulkGroup = async (groupId) => {
     const snapshots = selectedIds.map((id) => {
       const inc = items.find((i) => i.id === id);
-      return { id, prevGroup: inc?.assignmentGroupId, prevAssignee: inc?.assignedToId || null };
+      return { id, prevGroup: inc?.assignmentGroupId, prevAssignee: inc?.assignedToId || null, version: inc?.version };
     });
-    for (const id of selectedIds) {
-      await updateIncident(id, { assignmentGroupId: groupId, assignedToId: null });
+    let conflicts = 0;
+    for (const s of snapshots) {
+      try {
+        await updateIncident(s.id, { assignmentGroupId: groupId, assignedToId: null }, { expectedVersion: s.version });
+      } catch (err) {
+        if (err.code === "VERSION_CONFLICT") conflicts++;
+      }
     }
     setRowSelection({});
     pushToast({
-      title: `Reassigned ${selectedIds.length} incidents to ${GROUP_MAP[groupId]?.name}`,
-      variant: "success",
+      title: conflicts
+        ? `Reassigned ${selectedIds.length - conflicts} (${conflicts} version conflict)`
+        : `Reassigned ${selectedIds.length} incidents to ${GROUP_MAP[groupId]?.name}`,
+      variant: conflicts ? "warning" : "success",
       onUndo: async () => {
         for (const s of snapshots) {
-          await updateIncident(s.id, { assignmentGroupId: s.prevGroup, assignedToId: s.prevAssignee });
+          await updateIncident(s.id, { assignmentGroupId: s.prevGroup, assignedToId: s.prevAssignee }).catch(() => {});
         }
       },
     });
   };
 
   const handleBulkResolve = async () => {
+    let conflicts = 0;
     for (const id of selectedIds) {
+      const inc = items.find((i) => i.id === id);
       await transitionIncident(id, "Resolved", {
         resolutionCode: "Fixed",
         resolutionNotes: "Bulk resolved by operator.",
-      }).catch(() => {});
+        expectedVersion: inc?.version,
+      }).catch((err) => {
+        if (err.code === "VERSION_CONFLICT") conflicts++;
+      });
     }
     setBulkResolveConfirm(false);
     setRowSelection({});
-    pushToast({ title: `Resolved ${selectedIds.length} incidents`, variant: "success" });
+    pushToast({
+      title: conflicts
+        ? `Resolved ${selectedIds.length - conflicts} (${conflicts} version conflict)`
+        : `Resolved ${selectedIds.length} incidents`,
+      variant: conflicts ? "warning" : "success",
+    });
   };
 
   const columns = useMemo(
@@ -1028,7 +1052,6 @@ function IncidentQueueContent() {
                 <option value={2}>P2 High</option>
                 <option value={3}>P3 Moderate</option>
                 <option value={4}>P4 Low</option>
-                <option value={5}>P5 Planning</option>
               </select>
             </div>
             <div>

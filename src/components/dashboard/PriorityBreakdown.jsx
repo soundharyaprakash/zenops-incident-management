@@ -8,7 +8,7 @@ import { PRIORITY_COLORS, formatEnInNumber } from "./dashboardUtils";
 import { cn } from "@/utils";
 
 /**
- * Clickable Priority Donut ("Open incidents by priority", P1–P5 separated)
+ * Clickable Priority Donut ("Open incidents by priority", P1–P4 separated)
  * with count, %, and avg age in legend.
  */
 export function PriorityBreakdown({
@@ -41,7 +41,6 @@ export function PriorityBreakdown({
     buildRow(2, "P2 High", "P2", PRIORITY_COLORS.P2),
     buildRow(3, "P3 Moderate", "P3", PRIORITY_COLORS.P3),
     buildRow(4, "P4 Low", "P4", PRIORITY_COLORS.P4),
-    buildRow(5, "P5 Planning", "P5", PRIORITY_COLORS.P5),
   ];
 
   const handleToggle = (prio) => {
@@ -57,7 +56,7 @@ export function PriorityBreakdown({
       <div className="flex items-center justify-between mb-2">
         <div>
           <h3 className="text-[14px] font-semibold text-text-default">Open Incidents by Priority</h3>
-          <p className="text-[12px] text-text-muted">P1–P5 · Click a slice to filter</p>
+          <p className="text-[12px] text-text-muted">P1–P4 · Click a slice to filter</p>
         </div>
         {selectedPriority && (
           <button

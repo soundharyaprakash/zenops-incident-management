@@ -23,14 +23,16 @@ export function JournalComposer({
   showSimulateCaller = false,
   onSimulateCallerReply,
   submitting = false,
+  allowWorkNotes = true,
 }) {
-  const [mode, setMode] = useState("work_note"); // 'work_note' | 'comment'
+  const [mode, setMode] = useState(allowWorkNotes ? "work_note" : "comment"); // 'work_note' | 'comment'
   const [body, setBody] = useState("");
+  const effectiveMode = allowWorkNotes ? mode : "comment";
 
   const handleSend = async (e) => {
     e.preventDefault();
     if (!body.trim() || submitting) return;
-    await onSubmit?.({ type: mode, body: body.trim() });
+    await onSubmit?.({ type: effectiveMode, body: body.trim() });
     setBody("");
   };
 
@@ -39,32 +41,34 @@ export function JournalComposer({
       onSubmit={handleSend}
       className={cn(
         "rounded-lg border p-3 transition-colors duration-fast",
-        mode === "work_note"
+        effectiveMode === "work_note"
           ? "border-warning-border bg-warning-bg/30"
           : "border-info-border/70 bg-surface"
       )}
     >
       <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
         <div className="inline-flex rounded-md border border-border bg-surface-2 p-0.5">
-          <button
-            type="button"
-            onClick={() => setMode("work_note")}
-            className={cn(
-              "inline-flex items-center gap-1.5 rounded-[4px] px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer",
-              mode === "work_note"
-                ? "bg-warning-bg text-warning border border-warning-border"
-                : "text-text-muted hover:text-text"
-            )}
-          >
-            <Lock className="h-3 w-3" />
-            Work note (Internal)
-          </button>
+          {allowWorkNotes && (
+            <button
+              type="button"
+              onClick={() => setMode("work_note")}
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-[4px] px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer",
+                effectiveMode === "work_note"
+                  ? "bg-warning-bg text-warning border border-warning-border"
+                  : "text-text-muted hover:text-text"
+              )}
+            >
+              <Lock className="h-3 w-3" />
+              Work note (Internal)
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setMode("comment")}
             className={cn(
               "inline-flex items-center gap-1.5 rounded-[4px] px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer",
-              mode === "comment"
+              effectiveMode === "comment"
                 ? "bg-info-bg text-info border border-info-border"
                 : "text-text-muted hover:text-text"
             )}
@@ -75,7 +79,7 @@ export function JournalComposer({
         </div>
 
         <span className="text-[11px] text-text-muted">
-          {mode === "work_note"
+          {effectiveMode === "work_note"
             ? "Visible to IT staff only"
             : "Visible to caller · will email caller"}
         </span>
@@ -91,7 +95,7 @@ export function JournalComposer({
           }
         }}
         placeholder={
-          mode === "work_note"
+          effectiveMode === "work_note"
             ? "Add internal investigation notes, @mention teammates… (⌘+Enter to post)"
             : "Write a response to the caller… (⌘+Enter to send)"
         }
@@ -168,7 +172,7 @@ export function JournalComposer({
           disabled={!body.trim() || submitting}
         >
           <Send className="h-3.5 w-3.5" />
-          {mode === "work_note" ? "Post work note" : "Send comment"}
+          {effectiveMode === "work_note" ? "Post work note" : "Send comment"}
         </Button>
       </div>
     </form>

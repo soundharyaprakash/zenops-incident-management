@@ -135,10 +135,14 @@ export default function IncidentBoardPage() {
     }
 
     try {
-      await transitionIncident(inc.id, targetState);
+      await transitionIncident(inc.id, targetState, { expectedVersion: inc.version });
       pushToast({ title: `${inc.id} moved to ${targetState}`, variant: "success" });
     } catch (err) {
-      pushToast({ title: err.message, variant: "danger" });
+      pushToast({
+        title: err.code === "VERSION_CONFLICT" ? "Version conflict" : err.message,
+        description: err.code === "VERSION_CONFLICT" ? err.message : undefined,
+        variant: "danger",
+      });
     }
   };
 
@@ -236,12 +240,23 @@ export default function IncidentBoardPage() {
         incident={pendingMove?.incident}
         targetState={pendingMove?.targetState}
         onConfirm={async (meta) => {
-          await transitionIncident(pendingMove.incident.id, meta.targetState, meta);
-          setDialogOpen(false);
-          pushToast({
-            title: `${pendingMove.incident.id} moved to ${meta.targetState}`,
-            variant: "success",
-          });
+          try {
+            await transitionIncident(pendingMove.incident.id, meta.targetState, {
+              ...meta,
+              expectedVersion: pendingMove.incident.version,
+            });
+            setDialogOpen(false);
+            pushToast({
+              title: `${pendingMove.incident.id} moved to ${meta.targetState}`,
+              variant: "success",
+            });
+          } catch (err) {
+            pushToast({
+              title: err.code === "VERSION_CONFLICT" ? "Version conflict" : err.message,
+              description: err.code === "VERSION_CONFLICT" ? err.message : undefined,
+              variant: "danger",
+            });
+          }
         }}
       />
     </div>

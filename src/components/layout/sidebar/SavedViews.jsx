@@ -262,7 +262,7 @@ export function SavedViews({
                   onClick={() => {
                     addSavedView({
                       name: newViewName.trim(),
-                      filters: { states: ["New", "Assigned", "In Progress", "On Hold", "Reopened"] },
+                      filters: { states: ["New", "Assigned", "In Progress", "On Hold"] },
                       scope: "personal",
                     });
                     pushToast({ title: `Saved view "${newViewName.trim()}"`, variant: "success" });

@@ -41,6 +41,8 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/primiti
 import { ROLES, useIncidentStore } from "@/store/useIncidentStore";
 import { useTicker } from "@/components/providers/TickerProvider";
 import { formatDurationMs } from "@/lib/rules/slaEngine";
+import { filterNotificationsForRole } from "@/lib/rules/notifications";
+import { isOwnIncident } from "@/lib/rules/rbacRules";
 import { USER_MAP } from "@/data/users";
 import { cn, getInitials } from "@/utils";
 
@@ -64,9 +66,17 @@ export function AppShell({ children }) {
   const setRole = useIncidentStore((s) => s.setRole);
   const majorBannerDismissed = useIncidentStore((s) => s.majorBannerDismissed);
   const dismissMajorBanner = useIncidentStore((s) => s.dismissMajorBanner);
-  const notifications = useIncidentStore((s) => s.notifications || []);
+  const rawNotifications = useIncidentStore((s) => s.notifications || []);
   const markNotificationRead = useIncidentStore((s) => s.markNotificationRead);
   const markAllNotificationsRead = useIncidentStore((s) => s.markAllNotificationsRead);
+  const ownIncidentIds = useMemo(
+    () => new Set(incidents.filter((i) => isOwnIncident(i, currentUserId)).map((i) => i.id)),
+    [incidents, currentUserId]
+  );
+  const notifications = useMemo(
+    () => filterNotificationsForRole(rawNotifications, currentRole, ownIncidentIds),
+    [rawNotifications, currentRole, ownIncidentIds]
+  );
   const unreadCount = notifications.filter((n) => !n.read).length;
 
   const activeMajorIncidents = useMemo(
@@ -218,7 +228,7 @@ export function AppShell({ children }) {
                     )}
                   </div>
                   <div className="max-h-72 overflow-y-auto space-y-2">
-                    {["Major", "SLA", "Assignments", "Mentions"].map((grp) => {
+                    {["Major", "SLA", "Assignments", "Updates", "Mentions"].map((grp) => {
                       const items = notifications.filter((n) => n.group === grp);
                       if (!items.length) return null;
                       return (

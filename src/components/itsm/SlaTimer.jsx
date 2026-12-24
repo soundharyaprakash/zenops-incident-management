@@ -3,6 +3,7 @@
 import React from "react";
 import { Pause, AlertTriangle, Clock, CheckCircle2 } from "lucide-react";
 import { useTicker } from "@/components/providers/TickerProvider";
+import { useIncidentStore } from "@/store/useIncidentStore";
 import { computeSlaStatus } from "@/lib/rules/slaEngine";
 import { cn } from "@/utils";
 
@@ -48,7 +49,8 @@ export function SlaProgressBar({ percent = 0, status = "on_track", className }) 
  */
 export function SlaTimer({ sla, compact = false, showBar = true, className }) {
   const nowMs = useTicker();
-  const info = computeSlaStatus(sla, nowMs);
+  const businessCalendar = useIncidentStore((s) => s.settings.businessCalendar);
+  const info = computeSlaStatus(sla, nowMs, businessCalendar);
 
   const textColor =
     info.status === "breached"

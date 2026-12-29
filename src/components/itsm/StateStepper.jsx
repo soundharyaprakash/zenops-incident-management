@@ -77,7 +77,7 @@ export function StateStepper({ incident, onSelectState }) {
             <Ban className="h-3 w-3" /> Cancelled
           </span>
         )}
-        {currentState === "Reopened" && (
+        {(incident?.reopenCount || 0) > 0 && (
           <span
             style={{
               color: "var(--state-reopened-fg)",
@@ -86,7 +86,7 @@ export function StateStepper({ incident, onSelectState }) {
             }}
             className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-semibold"
           >
-            <RotateCcw className="h-3 w-3" /> Reopened
+            <RotateCcw className="h-3 w-3" /> Reopened ×{incident.reopenCount}
           </span>
         )}
       </div>

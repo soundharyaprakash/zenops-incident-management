@@ -6,16 +6,29 @@ import { cn } from "@/utils";
 
 /**
  * ZenOps brand logo.
- * Swaps light/dark PNGs via CSS `dark:` classes so there is zero theme flash on load.
- * When `collapsed` is true, renders the infinity mark only.
- * @param {{ collapsed?: boolean, className?: string }} props
+ * Kept inside `public/brand/`. No background, border, or padding box.
+ *
+ * @param {{
+ *   collapsed?: boolean,
+ *   surface?: "auto" | "dark" | "light",
+ *   heightClass?: string,
+ *   className?: string,
+ * }} props
+ * - `surface="auto"`: follows light/dark theme via `.dark` CSS rules (no flicker/hydration mismatch).
+ * - `surface="dark"`: always renders `zenops-logo-dark.png` (e.g., navy `#0B1426` auth panel in light mode).
+ * - `surface="light"`: always renders `zenops-logo-light.png`.
  */
-export function BrandLogo({ collapsed = false, className }) {
+export function BrandLogo({
+  collapsed = false,
+  surface = "auto",
+  heightClass = "h-8",
+  className,
+}) {
   if (collapsed) {
     return (
       <span
         className={cn(
-          "inline-flex items-center justify-center w-8 h-8 rounded-md shrink-0 overflow-hidden",
+          "inline-flex items-center justify-center w-8 h-8 shrink-0",
           className
         )}
         aria-label="ZenOps"
@@ -47,17 +60,41 @@ export function BrandLogo({ collapsed = false, className }) {
     );
   }
 
+  if (surface === "dark") {
+    return (
+      <span className={cn("inline-flex items-center select-none shrink-0", className)}>
+        <img
+          src="/brand/zenops-logo-dark.png"
+          alt="ZenOps"
+          className={cn(heightClass, "w-auto object-contain block")}
+        />
+      </span>
+    );
+  }
+
+  if (surface === "light") {
+    return (
+      <span className={cn("inline-flex items-center select-none shrink-0", className)}>
+        <img
+          src="/brand/zenops-logo-light.png"
+          alt="ZenOps"
+          className={cn(heightClass, "w-auto object-contain block")}
+        />
+      </span>
+    );
+  }
+
   return (
     <span className={cn("inline-flex items-center select-none shrink-0", className)}>
       <img
         src="/brand/zenops-logo-light.png"
         alt="ZenOps"
-        className="h-7 w-auto object-contain dark:hidden"
+        className={cn("zenops-logo-light", heightClass, "w-auto object-contain")}
       />
       <img
         src="/brand/zenops-logo-dark.png"
         alt="ZenOps"
-        className="h-7 w-auto object-contain hidden dark:block"
+        className={cn("zenops-logo-dark", heightClass, "w-auto object-contain")}
       />
     </span>
   );

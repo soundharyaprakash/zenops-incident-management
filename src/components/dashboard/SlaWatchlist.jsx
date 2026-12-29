@@ -1,27 +1,57 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, Clock, PauseCircle } from "lucide-react";
 import { PriorityBadge } from "@/components/itsm/PriorityBadge";
 import { RecordId } from "@/components/itsm/RecordId";
-import { USER_MAP } from "@/data/users";
-import { SERVICE_MAP } from "@/data/services";
-import { CI_MAP } from "@/data/cis";
+import { getCiMap, getServiceMap, getUserMap } from "@/services/incident-service";
+
+const USER_MAP = getUserMap();
+const SERVICE_MAP = getServiceMap();
+const CI_MAP = getCiMap();
 import { getInitials, cn, formatRelativeTime } from "@/utils";
 import { formatEnInCurrency, formatEnInNumber, formatInrCompact } from "./dashboardUtils";
 import { IncidentPeek } from "./IncidentPeek";
 import { CiHoverCard } from "./CiHoverCard";
+import {
+  IncidentPreviewEyeButton,
+  useIncidentPreview,
+} from "@/components/itsm/IncidentPreviewCard";
 
 /**
  * SLA Watchlist with At risk / Breached / Paused tabs, sort (Time left / Priority / % elapsed),
  * Group by service toggle, % SLA progress bar, CI + Recent Changes + Money at Risk, and IncidentPeek.
  */
 export function SlaWatchlist({ atRisk = [], breached = [], paused = [], loading = false }) {
-  const [tab, setTab] = useState("at_risk");
+  const autoPickedRef = useRef(false);
+  const [tab, setTab] = useState(() =>
+    breached.length > 0 ? "breached" : atRisk.length > 0 ? "at_risk" : paused.length > 0 ? "paused" : "breached"
+  );
   const [sortBy, setSortBy] = useState("time"); // 'time' | 'priority' | 'elapsed'
   const [groupBySvc, setGroupBySvc] = useState(false);
   const [peekIncident, setPeekIncident] = useState(null);
+  const { scheduleOpen, scheduleClose } = useIncidentPreview();
+
+  // If data loads after mount and current tab is empty, pick the first tab with items once
+  useEffect(() => {
+    if (autoPickedRef.current) return;
+    const currentCount = tab === "breached" ? breached.length : tab === "at_risk" ? atRisk.length : paused.length;
+    if (currentCount > 0) {
+      autoPickedRef.current = true;
+      return;
+    }
+    if (breached.length > 0) {
+      setTab("breached");
+      autoPickedRef.current = true;
+    } else if (atRisk.length > 0) {
+      setTab("at_risk");
+      autoPickedRef.current = true;
+    } else if (paused.length > 0) {
+      setTab("paused");
+      autoPickedRef.current = true;
+    }
+  }, [breached.length, atRisk.length, paused.length, tab]);
 
   const rawRows = tab === "at_risk" ? atRisk : tab === "breached" ? breached : paused;
 
@@ -34,7 +64,7 @@ export function SlaWatchlist({ atRisk = [], breached = [], paused = [], loading 
     } else {
       copy.sort((a, b) => a.slaInfo.remainingMs - b.slaInfo.remainingMs);
     }
-    return copy.slice(0, 5);
+    return copy;
   }, [rawRows, sortBy]);
 
   const grouped = useMemo(() => {
@@ -52,9 +82,9 @@ export function SlaWatchlist({ atRisk = [], breached = [], paused = [], loading 
     <>
       <section
         aria-label="SLA watchlist"
-        className="rounded-card border border-border bg-surface p-5 shadow-card flex flex-col"
+        className="zen-dash-card h-full lg:h-[420px] rounded-card border border-border p-5 shadow-card flex flex-col"
       >
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border/60">
           <div className="flex items-center gap-2.5 flex-wrap">
             <h2 className="text-[14px] font-semibold text-text-default">SLA watchlist</h2>
             <div className="inline-flex rounded-md border border-border bg-sunken p-0.5 text-[12px]">
@@ -117,6 +147,7 @@ export function SlaWatchlist({ atRisk = [], breached = [], paused = [], loading 
           </div>
         </div>
 
+        <div className="flex-1 min-h-0 overflow-y-auto py-2 pr-1">
         {loading ? (
           <div className="space-y-2">
             {Array.from({ length: 5 }).map((_, i) => (
@@ -124,7 +155,7 @@ export function SlaWatchlist({ atRisk = [], breached = [], paused = [], loading 
             ))}
           </div>
         ) : sortedRows.length === 0 ? (
-          <div className="py-10 text-center text-[12px] text-text-muted border border-dashed border-border rounded-md">
+          <div className="h-full min-h-[140px] flex items-center justify-center py-6 text-center text-[12px] text-text-muted border border-dashed border-border rounded-md">
             No incidents in this SLA bucket.
           </div>
         ) : (
@@ -157,6 +188,8 @@ export function SlaWatchlist({ atRisk = [], breached = [], paused = [], loading 
                         key={incident.id}
                         role="button"
                         tabIndex={0}
+                        onMouseEnter={(e) => scheduleOpen(incident.id, e.currentTarget)}
+                        onMouseLeave={scheduleClose}
                         onClick={() => setPeekIncident(incident)}
                         onKeyDown={(e) => {
                           if (e.key === "Enter" || e.key === " ") {
@@ -210,7 +243,8 @@ export function SlaWatchlist({ atRisk = [], breached = [], paused = [], loading 
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-2.5 shrink-0" onClick={(e) => e.stopPropagation()}>
+                        <div className="flex items-center gap-2 shrink-0" onClick={(e) => e.stopPropagation()}>
+                          <IncidentPreviewEyeButton incidentId={incident.id} />
                           <Link
                             href={`/incidents/${incident.id}`}
                             className="hidden group-hover:inline-flex text-[12px] font-medium text-primary hover:underline"
@@ -270,6 +304,16 @@ export function SlaWatchlist({ atRisk = [], breached = [], paused = [], loading 
             ))}
           </div>
         )}
+        </div>
+
+        <div className="shrink-0 pt-2.5 mt-auto border-t border-border/60 flex items-center justify-between text-[11px] text-text-muted">
+          <span className="tabular-nums">
+            Showing {formatEnInNumber(sortedRows.length)} item{sortedRows.length === 1 ? "" : "s"}
+          </span>
+          <Link href="/incidents/sla" className="text-primary font-medium hover:underline">
+            Open SLA Monitor →
+          </Link>
+        </div>
       </section>
 
       <IncidentPeek

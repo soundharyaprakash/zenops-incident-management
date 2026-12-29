@@ -14,7 +14,10 @@ import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/primitives";
 import { getMissingResolveFields } from "@/lib/rules/stateMachine";
-import { ON_HOLD_REASONS, RESOLUTION_CODES } from "@/data/services";
+import { getOnHoldReasons, getResolutionCodes } from "@/services/incident-service";
+
+const ON_HOLD_REASONS = getOnHoldReasons();
+const RESOLUTION_CODES = getResolutionCodes();
 
 /**
  * State-transition modal enforcing business rules:
@@ -57,7 +60,8 @@ export function TransitionDialog({
       ? getMissingResolveFields(incident, { resolutionCode, resolutionNotes })
       : [];
 
-  const needsReason = targetState === "Reopened" || targetState === "Cancelled";
+  const isReopen = incident?.state === "Resolved" && targetState === "In Progress";
+  const needsReason = isReopen || targetState === "Cancelled";
   const requiresTypedId =
     targetState === "Cancelled" ||
     (targetState === "Resolved" && Boolean(resolveChildren && incident.childIds?.length));
@@ -94,7 +98,7 @@ export function TransitionDialog({
           <DialogDescription>
             {targetState === "On Hold" && "SLA clock will pause while the incident is On Hold."}
             {targetState === "Resolved" && "SLA clock stops on resolution. Auto-close timer starts."}
-            {targetState === "Reopened" && "Original SLA history is preserved. Reopen count will increment."}
+            {isReopen && "Original SLA history is preserved. Reopen count will increment."}
             {targetState === "Cancelled" && "Cancelled incidents cannot be reopened."}
           </DialogDescription>
         </DialogHeader>

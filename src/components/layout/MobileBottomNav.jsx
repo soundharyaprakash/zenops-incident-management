@@ -15,6 +15,7 @@ import {
   Clock,
   BarChart3,
   Settings,
+  History,
   UserCheck,
   Bookmark,
   ExternalLink,
@@ -26,8 +27,12 @@ import {
   Check,
 } from "lucide-react";
 import { ROLES, useIncidentStore } from "@/store/useIncidentStore";
-import { useLocationFilter } from "@/components/providers/LocationProvider";
-import { USER_MAP } from "@/data/users";
+import { isRequesterRole } from "@/lib/rules/rbacRules";
+import { getAuthSession } from "@/lib/auth/demoAuth";
+import { useScopedCounts } from "@/lib/selectors/useSelectors";
+import { getUserMap } from "@/services/incident-service";
+
+const USER_MAP = getUserMap();
 import { cn, getInitials } from "@/utils";
 
 /**
@@ -46,19 +51,19 @@ export function MobileBottomNav({ onOpenShortcuts }) {
   const currentUserId = useIncidentStore((s) => s.currentUserId);
   const setRole = useIncidentStore((s) => s.setRole);
   const savedViews = useIncidentStore((s) => s.savedViews || []);
-  const { scopedAlerts } = useLocationFilter();
+  const { counts } = useScopedCounts();
 
   const [moreOpen, setMoreOpen] = useState(false);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
 
   const currentUser = USER_MAP[currentUserId];
+  const isRequester = isRequesterRole(currentRole);
+  const authSession = typeof window !== "undefined" ? getAuthSession() : null;
+  const canSwitchRole = (authSession?.role || currentRole) === "Admin";
   const canSeeSettings = currentRole === "Admin" || currentRole === "Incident Manager";
 
-  // Real scoped active alert count
-  const activeAlertCount = useMemo(
-    () => scopedAlerts.filter((a) => a.status !== "Ignored").length,
-    [scopedAlerts]
-  );
+  // Real scoped active alert count from shared selector
+  const activeAlertCount = counts.alerts;
 
   // Close sheet on route change
   useEffect(() => {
@@ -105,25 +110,27 @@ export function MobileBottomNav({ onOpenShortcuts }) {
         aria-label="Mobile bottom navigation"
         className="md:hidden fixed bottom-0 inset-x-0 z-40 border-t border-border bg-surface pb-[env(safe-area-inset-bottom)] no-print"
       >
-        <div className="grid grid-cols-5 h-12 items-center">
-          {/* 1. Home (Dashboard) */}
-          <Link
-            href="/incidents/dashboard"
-            aria-label="Dashboard"
-            aria-current={isHomeActive ? "page" : undefined}
-            onClick={(e) => handleNavClick(e, "/incidents/dashboard", isHomeActive)}
-            className={cn(
-              "flex items-center justify-center min-h-[44px] min-w-[44px] transition-colors",
-              isHomeActive ? "text-text-default" : "text-text-muted hover:text-text-default"
-            )}
-          >
-            <Home className="h-6 w-6" strokeWidth={isHomeActive ? 2.5 : 1.75} />
-          </Link>
+        <div className={cn("grid h-12 items-center", isRequester ? "grid-cols-3" : "grid-cols-5")}>
+          {/* 1. Home (Dashboard — hidden for Requester) */}
+          {!isRequester && (
+            <Link
+              href="/incidents/dashboard"
+              aria-label="Dashboard"
+              aria-current={isHomeActive ? "page" : undefined}
+              onClick={(e) => handleNavClick(e, "/incidents/dashboard", isHomeActive)}
+              className={cn(
+                "flex items-center justify-center min-h-[44px] min-w-[44px] transition-colors",
+                isHomeActive ? "text-text-default" : "text-text-muted hover:text-text-default"
+              )}
+            >
+              <Home className="h-6 w-6" strokeWidth={isHomeActive ? 2.5 : 1.75} />
+            </Link>
+          )}
 
-          {/* 2. Queue */}
+          {/* 2. Queue / My incidents */}
           <Link
-            href="/incidents"
-            aria-label="Incident Queue"
+            href={isRequester ? "/incidents?view=view-my-open" : "/incidents"}
+            aria-label={isRequester ? "My Incidents" : "Incident Queue"}
             aria-current={isQueueActive ? "page" : undefined}
             onClick={(e) => handleNavClick(e, "/incidents", isQueueActive)}
             className={cn(
@@ -134,12 +141,12 @@ export function MobileBottomNav({ onOpenShortcuts }) {
             <ListTodo className="h-6 w-6" strokeWidth={isQueueActive ? 2.5 : 1.75} />
           </Link>
 
-          {/* 3. Create (flat, no floating/raised button) */}
+          {/* 3. Create / Report issue */}
           <Link
-            href="/incidents/new"
-            aria-label="Create Incident"
+            href={isRequester ? "/portal/incidents/new" : "/incidents/new"}
+            aria-label={isRequester ? "Report an issue" : "Create Incident"}
             aria-current={isCreateActive ? "page" : undefined}
-            onClick={(e) => handleNavClick(e, "/incidents/new", isCreateActive)}
+            onClick={(e) => handleNavClick(e, isRequester ? "/portal/incidents/new" : "/incidents/new", isCreateActive)}
             className={cn(
               "flex items-center justify-center min-h-[44px] min-w-[44px] transition-colors",
               isCreateActive ? "text-primary" : "text-text-muted hover:text-text-default"
@@ -148,26 +155,28 @@ export function MobileBottomNav({ onOpenShortcuts }) {
             <PlusSquare className="h-6 w-6" strokeWidth={isCreateActive ? 2.5 : 1.75} />
           </Link>
 
-          {/* 4. Alerts (with small red badge) */}
-          <Link
-            href="/incidents/alerts"
-            aria-label={`Monitoring Alerts${activeAlertCount > 0 ? ` (${activeAlertCount} active)` : ""}`}
-            aria-current={isAlertsActive ? "page" : undefined}
-            onClick={(e) => handleNavClick(e, "/incidents/alerts", isAlertsActive)}
-            className={cn(
-              "relative flex items-center justify-center min-h-[44px] min-w-[44px] transition-colors",
-              isAlertsActive ? "text-text-default" : "text-text-muted hover:text-text-default"
-            )}
-          >
-            <span className="relative inline-flex">
-              <Activity className="h-6 w-6" strokeWidth={isAlertsActive ? 2.5 : 1.75} />
-              {activeAlertCount > 0 && (
-                <span className="absolute -right-2 -top-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-danger px-1 font-mono text-[9px] font-bold text-white tabular-nums">
-                  {activeAlertCount > 99 ? "99+" : activeAlertCount}
-                </span>
+          {/* 4. Alerts (hidden for Requester) */}
+          {!isRequester && (
+            <Link
+              href="/incidents/alerts"
+              aria-label={`Monitoring Alerts${activeAlertCount > 0 ? ` (${activeAlertCount} active)` : ""}`}
+              aria-current={isAlertsActive ? "page" : undefined}
+              onClick={(e) => handleNavClick(e, "/incidents/alerts", isAlertsActive)}
+              className={cn(
+                "relative flex items-center justify-center min-h-[44px] min-w-[44px] transition-colors",
+                isAlertsActive ? "text-text-default" : "text-text-muted hover:text-text-default"
               )}
-            </span>
-          </Link>
+            >
+              <span className="relative inline-flex">
+                <Activity className="h-6 w-6" strokeWidth={isAlertsActive ? 2.5 : 1.75} />
+                {activeAlertCount > 0 && (
+                  <span className="absolute -right-2 -top-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-danger px-1 font-mono text-[9px] font-bold text-white tabular-nums">
+                    {activeAlertCount > 99 ? "99+" : activeAlertCount}
+                  </span>
+                )}
+              </span>
+            </Link>
+          )}
 
           {/* 5. Profile Avatar (opens More bottom sheet) */}
           <button
@@ -224,12 +233,19 @@ export function MobileBottomNav({ onOpenShortcuts }) {
                 </div>
                 {[
                   { label: "My Work", href: "/incidents?view=view-my-open", icon: UserCheck },
-                  { label: "Kanban Board", href: "/incidents/board", icon: Kanban },
-                  { label: "Major Incidents", href: "/incidents/major", icon: Flame },
-                  { label: "SLA Monitor", href: "/incidents/sla", icon: Clock },
-                  { label: "Reports", href: "/incidents/dashboard#reports", icon: BarChart3 },
+                  ...(!isRequester
+                    ? [
+                        { label: "Kanban Board", href: "/incidents/board", icon: Kanban },
+                        { label: "Major Incidents", href: "/incidents/major", icon: Flame },
+                        { label: "SLA Monitor", href: "/incidents/sla", icon: Clock },
+                        { label: "Reports", href: "/incidents/dashboard#reports", icon: BarChart3 },
+                      ]
+                    : []),
                   ...(canSeeSettings
-                    ? [{ label: "Settings", href: "/incidents/settings", icon: Settings }]
+                    ? [
+                        { label: "Audit Log", href: "/incidents/audit", icon: History },
+                        { label: "Settings", href: "/incidents/settings", icon: Settings },
+                      ]
                     : []),
                   { label: "Self-Service Portal", href: "/portal/incidents/new", icon: ExternalLink },
                 ].map((item) => {
@@ -248,8 +264,8 @@ export function MobileBottomNav({ onOpenShortcuts }) {
                 })}
               </div>
 
-              {/* Saved Views */}
-              {savedViews.length > 0 && (
+              {/* Saved Views (hidden for Requester) */}
+              {!isRequester && savedViews.length > 0 && (
                 <div className="space-y-0.5 border-t border-border pt-3">
                   <div className="px-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-text-muted">
                     Saved Views
@@ -300,7 +316,8 @@ export function MobileBottomNav({ onOpenShortcuts }) {
                 </button>
               </div>
 
-              {/* Role Switcher */}
+              {/* Role Switcher (Admin only) */}
+              {canSwitchRole && (
               <div className="space-y-0.5 border-t border-border pt-3">
                 <div className="px-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-text-muted">
                   Switch Role
@@ -314,6 +331,9 @@ export function MobileBottomNav({ onOpenShortcuts }) {
                       onClick={() => {
                         setRole(r);
                         setMoreOpen(false);
+                        if (isRequesterRole(r)) {
+                          router.push("/portal");
+                        }
                       }}
                       className={cn(
                         "w-full flex items-center justify-between min-h-[44px] px-3 rounded-lg text-sm text-left cursor-pointer",
@@ -329,6 +349,7 @@ export function MobileBottomNav({ onOpenShortcuts }) {
                   );
                 })}
               </div>
+              )}
             </div>
           </DialogPrimitive.Content>
         </DialogPrimitive.Portal>

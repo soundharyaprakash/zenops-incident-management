@@ -1,13 +1,25 @@
 "use client";
 
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X, ArrowRight } from "lucide-react";
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid } from "recharts";
 import { Button } from "@/components/ui/button";
 import { PriorityBadge } from "@/components/itsm/PriorityBadge";
-import { GROUPS } from "@/data/groups";
+import {
+  DEFAULT_PAGE_SIZE,
+  TablePagination,
+  readSavedPageSize,
+  writeSavedPageSize,
+} from "@/components/itsm/TablePagination";
+import {
+  IncidentPreviewEyeButton,
+  useIncidentPreview,
+} from "@/components/itsm/IncidentPreviewCard";
+import { getGroups } from "@/services/incident-service";
+
+const GROUPS = getGroups();
 import { BLUE_ACCENT, formatEnInNumber } from "./dashboardUtils";
 
 /**
@@ -17,7 +29,7 @@ import { BLUE_ACCENT, formatEnInNumber } from "./dashboardUtils";
  */
 export function KpiDetailDrawer({ open, onOpenChange, kpi, incidents = [], dailyData = [] }) {
   const byPriority = useMemo(() => {
-    return [1, 2, 3, 4, 5].map((p) => ({
+    return [1, 2, 3, 4].map((p) => ({
       priority: p,
       count: incidents.filter((i) => i.priority === p).length,
     }));
@@ -32,6 +44,14 @@ export function KpiDetailDrawer({ open, onOpenChange, kpi, incidents = [], daily
       .filter((g) => g.count > 0)
       .sort((a, b) => b.count - a.count);
   }, [incidents]);
+
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(() => readSavedPageSize("kpi-drawer"));
+  const { scheduleOpen, scheduleClose } = useIncidentPreview();
+
+  useEffect(() => {
+    setPage(1);
+  }, [kpi?.id]);
 
   const contributingList = useMemo(
     () => [...incidents].sort((a, b) => a.priority - b.priority),
@@ -142,18 +162,38 @@ export function KpiDetailDrawer({ open, onOpenChange, kpi, incidents = [], daily
                   No matching incidents.
                 </div>
               ) : (
-                <div className="divide-y divide-border text-[12px] max-h-[260px] overflow-y-auto">
-                  {contributingList.map((inc) => (
-                    <Link
+                <div className="divide-y divide-border text-[12px]">
+                  {contributingList.slice((page - 1) * pageSize, page * pageSize).map((inc) => (
+                    <div
                       key={inc.id}
-                      href={`/incidents/${inc.id}`}
-                      className="flex items-center justify-between gap-2 py-2 hover:text-primary"
+                      onMouseEnter={(e) => scheduleOpen(inc.id, e.currentTarget)}
+                      onMouseLeave={scheduleClose}
+                      className="flex items-center justify-between gap-2 py-2"
                     >
-                      <span className="font-mono text-primary shrink-0">{inc.id}</span>
-                      <span className="truncate flex-1">{inc.shortDescription}</span>
+                      <Link
+                        href={`/incidents/${inc.id}`}
+                        className="flex items-center gap-2 min-w-0 flex-1 hover:text-primary"
+                      >
+                        <span className="font-mono text-primary shrink-0">{inc.id}</span>
+                        <span className="truncate flex-1">{inc.shortDescription}</span>
+                      </Link>
                       <PriorityBadge priority={inc.priority} compact />
-                    </Link>
+                      <IncidentPreviewEyeButton incidentId={inc.id} />
+                    </div>
                   ))}
+                  <TablePagination
+                    totalRows={contributingList.length}
+                    page={page}
+                    pageSize={pageSize || DEFAULT_PAGE_SIZE}
+                    onPageChange={setPage}
+                    onPageSizeChange={(nextSize) => {
+                      writeSavedPageSize("kpi-drawer", nextSize);
+                      setPageSize(nextSize);
+                      setPage(1);
+                    }}
+                    compact
+                    className="-mx-3 -mb-3 mt-2"
+                  />
                 </div>
               )}
             </div>

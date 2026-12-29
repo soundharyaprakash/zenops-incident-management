@@ -14,6 +14,7 @@ const ROUTE_LABELS = {
   major: "Major Incidents",
   sla: "SLA Monitor",
   alerts: "Monitoring Alerts",
+  audit: "Audit Log",
   settings: "Settings",
   new: "Create Incident",
   portal: "Self-Service Portal",
@@ -53,7 +54,7 @@ export function BreadcrumbBar() {
   const crumbs = buildBreadcrumbs(pathname);
 
   return (
-    <div className="sticky top-[calc(56px+var(--major-banner-h,0px))] z-20 shrink-0 w-full h-10 bg-surface border-b border-border px-4 md:px-6 flex items-center no-print">
+    <div className="shrink-0 w-full h-10 bg-surface border-b border-border px-4 md:px-6 flex items-center no-print">
       <div className="w-full min-w-0 flex items-center justify-between gap-3">
         <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-xs min-w-0 overflow-hidden">
           {crumbs.map((c, idx) => {

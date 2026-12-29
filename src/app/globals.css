@@ -6,12 +6,33 @@
 
 :root {
   /* ZenOps CMDB Light Theme Tokens */
-  --app: #F7F8F9;
+  --app: #F6F8FC;
   --surface: #FFFFFF;
   --raised: #FFFFFF;
   --overlay: #FFFFFF;
-  --sunken: #F1F2F4;
+  --sunken: #F1F4F9;
   --selected: #EBF2FF;
+
+  /* ZenOps Dashboard Chart & Brand Tokens (Light) */
+  --zen-brand-gradient: linear-gradient(90deg, #0166FC 0%, #01B5F9 35%, #06DAE1 70%, #34F4B8 100%);
+  --zen-card-surface: #FFFFFF;
+  --zen-page-bg: #F6F8FC;
+  --zen-created: #0166FC;
+  --zen-resolved: #0FA98F;
+  --zen-p1: #E11D48;
+  --zen-p2: #D97706;
+  --zen-p3: #0166FC;
+  --zen-p4: #0FA98F;
+  --zen-sla-breached: #E11D48;
+  --zen-sla-approaching: #D97706;
+  --zen-sla-ongoing: #0FA98F;
+  --zen-sla-paused: #64748B;
+  --zen-channel-1: #0166FC;
+  --zen-channel-2: #01B5F9;
+  --zen-channel-3: #06DAE1;
+  --zen-channel-4: #34F4B8;
+  --zen-channel-5: #0FA98F;
+  --zen-channel-6: #64748B;
 
   --border: rgba(15, 23, 42, 0.10);
   --border-strong: rgba(15, 23, 42, 0.18);
@@ -129,12 +150,33 @@
 
 .dark {
   /* ZenOps CMDB Dark Theme Tokens (Tonal Elevation, transparent borders) */
-  --app: #0B0F19;
-  --surface: #111726;
-  --raised: #161F33;
-  --overlay: #1C263D;
-  --sunken: #080D18;
-  --selected: #122442;
+  --app: #020617;
+  --surface: #0B1426;
+  --raised: #111D35;
+  --overlay: #16233E;
+  --sunken: #060C1A;
+  --selected: #102448;
+
+  /* ZenOps Dashboard Chart & Brand Tokens (Dark) */
+  --zen-brand-gradient: linear-gradient(90deg, #0166FC 0%, #01B5F9 35%, #06DAE1 70%, #34F4B8 100%);
+  --zen-card-surface: #0B1426;
+  --zen-page-bg: #020617;
+  --zen-created: #2F86FF;
+  --zen-resolved: #0E9F88;
+  --zen-p1: #F4506E;
+  --zen-p2: #C27C0E;
+  --zen-p3: #2F86FF;
+  --zen-p4: #0E9F88;
+  --zen-sla-breached: #F4506E;
+  --zen-sla-approaching: #C27C0E;
+  --zen-sla-ongoing: #0E9F88;
+  --zen-sla-paused: #7C8AA5;
+  --zen-channel-1: #2F86FF;
+  --zen-channel-2: #01B5F9;
+  --zen-channel-3: #06DAE1;
+  --zen-channel-4: #34F4B8;
+  --zen-channel-5: #0E9F88;
+  --zen-channel-6: #7C8AA5;
 
   --border: transparent;
   --border-strong: transparent;
@@ -306,6 +348,20 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Guaranteed single-logo toggle driven directly by .dark (no flicker or hydration mismatch) */
+.zenops-logo-light {
+  display: block !important;
+}
+.zenops-logo-dark {
+  display: none !important;
+}
+.dark .zenops-logo-light {
+  display: none !important;
+}
+.dark .zenops-logo-dark {
+  display: block !important;
+}
+
 /* Striped bar for paused SLA */
 .sla-paused-stripes {
   background-image: repeating-linear-gradient(
@@ -352,10 +408,142 @@
   background: rgba(100, 116, 139, 0.45);
 }
 
+@keyframes zen-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes zen-bar-grow {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+/* Dashboard Card: thin brand gradient top accent, 150ms hover lift, subtle dark glow */
+.zen-dash-card {
+  position: relative;
+  background-color: var(--zen-card-surface);
+  overflow: hidden;
+  animation: zen-fade-up 600ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  transition: transform 150ms ease-out, box-shadow 150ms ease-out, border-color 150ms ease-out;
+}
+.zen-dash-card::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--zen-brand-gradient);
+  opacity: 0.85;
+  pointer-events: none;
+}
+.zen-dash-card:hover {
+  transform: translateY(-2px);
+}
+.dark .zen-dash-card:hover {
+  box-shadow: 0 8px 28px -10px rgba(1, 181, 249, 0.25), 0 0 0 1px rgba(6, 218, 225, 0.18);
+}
+
+.zen-bar-animated {
+  transform-origin: left center;
+  animation: zen-bar-grow 700ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes zen-page-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.zen-page-rows {
+  animation: zen-page-fade-in 150ms ease-out;
+}
+
+/* Exact CMDB Copilot animations copied verbatim from Zenops-frontend-desgin/src/app/globals.css */
+@keyframes copilotFloat {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes copilotGlow {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(31, 107, 255, 0.35), 0 8px 24px rgba(31, 107, 255, 0.28);
+  }
+  50% {
+    box-shadow: 0 0 0 8px rgba(25, 200, 240, 0), 0 10px 28px rgba(25, 200, 240, 0.42);
+  }
+}
+
+@keyframes copilotPanelIn {
+  from {
+    opacity: 0;
+    transform: scale(0.92) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes copilotDotBounce {
+  0%, 80%, 100% {
+    transform: translateY(0);
+    opacity: 0.45;
+  }
+  40% {
+    transform: translateY(-4px);
+    opacity: 1;
+  }
+}
+
+.animate-copilot-float {
+  animation: copilotFloat 3s ease-in-out infinite;
+}
+
+.animate-copilot-glow {
+  animation: copilotGlow 2s ease-in-out infinite;
+}
+
+.animate-copilot-panel-in {
+  animation: copilotPanelIn 200ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-copilot-dot {
+  animation: copilotDotBounce 1.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-copilot-float,
+  .animate-copilot-glow,
+  .animate-copilot-dot {
+    animation: none !important;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+  .zen-dash-card:hover {
+    transform: none !important;
   }
 }

@@ -3,6 +3,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { useIncidentStore } from "@/store/useIncidentStore";
+import { filterIncidentForRole } from "@/lib/rules/rbacRules";
 import {
   ENVIRONMENT_OPTIONS,
   buildLocationTree,
@@ -47,6 +48,16 @@ export function LocationProvider({ children }) {
   const activeTenant = useIncidentStore((s) => s.activeTenant || "ZenDev Software Technologies");
   const incidents = useIncidentStore((s) => s.incidents);
   const alerts = useIncidentStore((s) => s.alerts || []);
+  const currentRole = useIncidentStore((s) => s.currentRole);
+  const currentUserId = useIncidentStore((s) => s.currentUserId);
+
+  const visibleIncidents = useMemo(
+    () =>
+      incidents
+        .map((inc) => filterIncidentForRole(inc, currentRole, currentUserId))
+        .filter(Boolean),
+    [incidents, currentRole, currentUserId]
+  );
 
   const locations = useMemo(() => getLocationsForTenant(activeTenant), [activeTenant]);
   const tenantSlug = useMemo(() => getTenantSlug(activeTenant), [activeTenant]);
@@ -173,8 +184,8 @@ export function LocationProvider({ children }) {
 
   // Build tree with INCIDENT counts (not CI counts)
   const locationTree = useMemo(
-    () => buildLocationTree(locations, incidents),
-    [locations, incidents]
+    () => buildLocationTree(locations, visibleIncidents),
+    [locations, visibleIncidents]
   );
 
   const validSelectedIds = useMemo(
@@ -190,12 +201,12 @@ export function LocationProvider({ children }) {
   const scopedIncidents = useMemo(
     () =>
       filterByGlobalScope(
-        incidents,
+        visibleIncidents,
         validSelectedIds,
         locationTree.descendantsById,
         selectedEnvironment
       ),
-    [incidents, validSelectedIds, locationTree.descendantsById, selectedEnvironment]
+    [visibleIncidents, validSelectedIds, locationTree.descendantsById, selectedEnvironment]
   );
 
   const scopedAlerts = useMemo(

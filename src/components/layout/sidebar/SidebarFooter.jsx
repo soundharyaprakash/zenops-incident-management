@@ -4,6 +4,8 @@ import React from "react";
 import Link from "next/link";
 import { ExternalLink, HelpCircle, Keyboard } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/primitives";
+import { useIncidentStore } from "@/store/useIncidentStore";
+import { isRequesterRole } from "@/lib/rules/rbacRules";
 import { cn } from "@/utils";
 
 /**
@@ -11,6 +13,9 @@ import { cn } from "@/utils";
  * and version label.
  */
 export function SidebarFooter({ collapsed = false, onOpenShortcuts, onNavigate }) {
+  const currentRole = useIncidentStore((s) => s.currentRole);
+  const isRequester = isRequesterRole(currentRole);
+
   return (
     <div className="shrink-0 border-t border-border bg-surface p-3 space-y-2">
       {/* Self-Service Portal secondary link */}
@@ -49,15 +54,17 @@ export function SidebarFooter({ collapsed = false, onOpenShortcuts, onNavigate }
         )}
       >
         <div className={cn("flex items-center gap-1", collapsed && "flex-col")}>
-          <Link
-            href="/incidents/settings"
-            onClick={onNavigate}
-            title="Help & documentation"
-            aria-label="Help and documentation"
-            className="rounded p-1 hover:bg-sunken hover:text-text-default transition-colors"
-          >
-            <HelpCircle className="h-4 w-4" strokeWidth={1.75} />
-          </Link>
+          {!isRequester && (
+            <Link
+              href="/incidents/settings"
+              onClick={onNavigate}
+              title="Help & documentation"
+              aria-label="Help and documentation"
+              className="rounded p-1 hover:bg-sunken hover:text-text-default transition-colors"
+            >
+              <HelpCircle className="h-4 w-4" strokeWidth={1.75} />
+            </Link>
+          )}
 
           <button
             type="button"

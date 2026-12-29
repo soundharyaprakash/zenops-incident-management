@@ -3,7 +3,9 @@
 import React, { useMemo } from "react";
 import { ReactFlow, Background, Controls, MarkerType } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { CI_MAP } from "@/data/cis";
+import { getCiMap } from "@/services/incident-service";
+
+const CI_MAP = getCiMap();
 
 /**
  * Mini CI Dependency Graph (1 hop upstream + current CI + 1 hop downstream).

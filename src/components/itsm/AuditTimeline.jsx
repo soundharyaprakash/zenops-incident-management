@@ -4,9 +4,11 @@ import React, { useMemo, useState } from "react";
 import { ArrowRight, Download, Lock, Search } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { USER_MAP } from "@/data/users";
+import { getUserMap } from "@/services/incident-service";
+
+const USER_MAP = getUserMap();
 import { useTimezone } from "@/components/providers/TimezoneProvider";
-import { EmptyState } from "./EmptyState";
+import { EmptyState } from "@/components/ui/empty-state";
 
 /**
  * Immutable audit field-change log with dense diff view, filters, and CSV export.

@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import {
   Flame,
@@ -20,6 +20,7 @@ import {
   Menu,
 } from "lucide-react";
 import { Sidebar } from "@/components/layout/sidebar/Sidebar";
+import { PortalShell } from "@/components/layout/PortalShell";
 import { MobileBottomNav } from "@/components/layout/MobileBottomNav";
 import { MobileScopeSheet } from "@/components/layout/MobileScopeSheet";
 import { BrandLogo } from "./BrandLogo";
@@ -28,6 +29,9 @@ import { LocationPicker } from "./LocationPicker";
 import { EnvironmentPicker } from "./EnvironmentPicker";
 import { CommandPalette } from "./CommandPalette";
 import { ShortcutOverlay } from "./ShortcutOverlay";
+import { IncidentPreviewProvider } from "./IncidentPreviewCard";
+import { CopilotProvider } from "@/components/copilot/CopilotProvider";
+import { CopilotLauncher } from "@/components/copilot/CopilotLauncher";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -41,10 +45,16 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/primiti
 import { ROLES, useIncidentStore } from "@/store/useIncidentStore";
 import { useTicker } from "@/components/providers/TickerProvider";
 import { formatDurationMs } from "@/lib/rules/slaEngine";
-import { USER_MAP } from "@/data/users";
+import { filterNotificationsForRole } from "@/lib/rules/notifications";
+import { isOwnIncident, isRequesterRole } from "@/lib/rules/rbacRules";
+import { getUserMap, recordAuditEvent } from "@/services/incident-service";
+import { clearAuthSession, getAuthSession } from "@/lib/auth/demoAuth";
+
+const USER_MAP = getUserMap();
 import { cn, getInitials } from "@/utils";
 
 export function AppShell({ children }) {
+  const pathname = usePathname();
   const router = useRouter();
   const { resolvedTheme, setTheme } = useTheme();
   const nowMs = useTicker();
@@ -53,10 +63,29 @@ export function AppShell({ children }) {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
+  const [authSession, setAuthSession] = useState(null);
+  const [authChecked, setAuthChecked] = useState(false);
+
+  const isAuthRoute =
+    pathname === "/login" ||
+    pathname === "/signup" ||
+    pathname === "/forgot-password" ||
+    pathname === "/verify-otp" ||
+    pathname === "/reset-password";
+
+  const setSessionUser = useIncidentStore((s) => s.setSessionUser);
 
   useEffect(() => {
     setMounted(true);
-  }, []);
+    const session = getAuthSession();
+    setAuthSession(session);
+    if (session) {
+      setSessionUser(session);
+    } else if (!isAuthRoute) {
+      router.replace("/login");
+    }
+    setAuthChecked(true);
+  }, [pathname, isAuthRoute, router, setSessionUser]);
 
   const incidents = useIncidentStore((s) => s.incidents);
   const currentRole = useIncidentStore((s) => s.currentRole);
@@ -64,9 +93,17 @@ export function AppShell({ children }) {
   const setRole = useIncidentStore((s) => s.setRole);
   const majorBannerDismissed = useIncidentStore((s) => s.majorBannerDismissed);
   const dismissMajorBanner = useIncidentStore((s) => s.dismissMajorBanner);
-  const notifications = useIncidentStore((s) => s.notifications || []);
+  const rawNotifications = useIncidentStore((s) => s.notifications || []);
   const markNotificationRead = useIncidentStore((s) => s.markNotificationRead);
   const markAllNotificationsRead = useIncidentStore((s) => s.markAllNotificationsRead);
+  const ownIncidentIds = useMemo(
+    () => new Set(incidents.filter((i) => isOwnIncident(i, currentUserId)).map((i) => i.id)),
+    [incidents, currentUserId]
+  );
+  const notifications = useMemo(
+    () => filterNotificationsForRole(rawNotifications, currentRole, ownIncidentIds),
+    [rawNotifications, currentRole, ownIncidentIds]
+  );
   const unreadCount = notifications.filter((n) => !n.read).length;
 
   const activeMajorIncidents = useMemo(
@@ -83,9 +120,26 @@ export function AppShell({ children }) {
     ? Math.max(0, new Date(primaryMajor.nextUpdateDueAt).getTime() - nowMs)
     : 0;
 
-  const currentUser = USER_MAP[currentUserId];
+  const currentUser = USER_MAP[currentUserId] || (authSession ? { name: authSession.name, email: authSession.email } : null);
+  const isRequester = isRequesterRole(currentRole);
+  const canSwitchRole = (authSession?.role || currentRole) === "Admin";
+
+  if (isAuthRoute) {
+    return <>{children}</>;
+  }
+
+  // Prevent any flash of protected content before client auth check completes
+  if (!mounted || !authChecked || !authSession) {
+    return null;
+  }
+
+  if (pathname?.startsWith("/portal")) {
+    return <PortalShell>{children}</PortalShell>;
+  }
 
   return (
+    <CopilotProvider>
+    <IncidentPreviewProvider>
     <div
       style={{ "--major-banner-h": showBanner ? "36px" : "0px" }}
       className="min-h-[100dvh] flex flex-col bg-app text-text-default"
@@ -95,7 +149,7 @@ export function AppShell({ children }) {
         <div
           role="status"
           aria-live="polite"
-          className="sticky top-0 z-40 h-9 bg-danger text-white pl-3 pr-1 md:px-4 text-xs flex items-center justify-between gap-2"
+          className="sticky top-0 z-50 h-9 bg-danger text-white pl-3 pr-1 md:px-4 text-xs flex items-center justify-between gap-2 shrink-0"
         >
           <Link
             href="/incidents/major"
@@ -106,8 +160,12 @@ export function AppShell({ children }) {
               MAJOR · <span className="font-mono">{primaryMajor.id}</span> ·{" "}
               {primaryMajor.shortDescription}
               <span className="hidden md:inline" suppressHydrationWarning>
-                {" "}· {primaryMajor.usersAffected || 199} users · Next update in{" "}
-                {mounted ? formatDurationMs(nextUpdateMs) : "--:--"}
+                {" "}· {primaryMajor.usersAffected || 199} users ·{" "}
+                {mounted
+                  ? nextUpdateMs <= 0
+                    ? "Update overdue"
+                    : `Next update in ${formatDurationMs(nextUpdateMs)}`
+                  : "--:--"}
               </span>
             </span>
             <ArrowRight className="h-3.5 w-3.5 shrink-0 hidden sm:inline" />
@@ -133,8 +191,10 @@ export function AppShell({ children }) {
 
         {/* Main Content Column */}
         <div className="flex-1 min-w-0 flex flex-col">
+          {/* Unified Sticky Header + Breadcrumb Wrapper (eliminates subpixel gaps while scrolling) */}
+          <div className="sticky top-[var(--major-banner-h,0px)] z-40 w-full bg-surface shadow-[0_-2px_0_0_var(--surface)]">
           {/* Top Bar (56px) */}
-          <header className="sticky top-[var(--major-banner-h,0px)] z-30 h-14 border-b border-border bg-surface px-3 md:px-4 flex items-center justify-between gap-2 md:gap-3">
+          <header className="h-14 border-b border-border bg-surface px-3 md:px-4 flex items-center justify-between gap-2 md:gap-3">
             {/* Left: Mobile Logo | Tablet/Desktop Search Trigger */}
             <div className="flex items-center gap-2.5 min-w-0 flex-1">
               {/* Mobile Logo (< md) */}
@@ -218,7 +278,7 @@ export function AppShell({ children }) {
                     )}
                   </div>
                   <div className="max-h-72 overflow-y-auto space-y-2">
-                    {["Major", "SLA", "Assignments", "Mentions"].map((grp) => {
+                    {["Major", "SLA", "Assignments", "Updates", "Mentions"].map((grp) => {
                       const items = notifications.filter((n) => n.group === grp);
                       if (!items.length) return null;
                       return (
@@ -303,20 +363,49 @@ export function AppShell({ children }) {
                   <DropdownMenuItem onClick={() => router.push("/incidents?view=view-my-open")}>
                     <User className="h-3.5 w-3.5 text-text-muted" /> Profile
                   </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => router.push("/incidents/settings")}>
-                    <Settings className="h-3.5 w-3.5 text-text-muted" /> Settings
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuLabel>Switch Role</DropdownMenuLabel>
-                  {ROLES.map((r) => (
-                    <DropdownMenuItem key={r} onClick={() => setRole(r)}>
-                      <Shield className="h-3.5 w-3.5 text-text-muted" />
-                      <span className="flex-1">{r}</span>
-                      {currentRole === r && <span className="text-primary font-semibold">✓</span>}
+                  {!isRequester && (
+                    <DropdownMenuItem onClick={() => router.push("/incidents/settings")}>
+                      <Settings className="h-3.5 w-3.5 text-text-muted" /> Settings
                     </DropdownMenuItem>
-                  ))}
+                  )}
+                  {canSwitchRole && (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuLabel>Switch Role</DropdownMenuLabel>
+                      {ROLES.map((r) => (
+                        <DropdownMenuItem
+                          key={r}
+                          onClick={() => {
+                            setRole(r);
+                            if (isRequesterRole(r)) {
+                              router.push("/portal");
+                            }
+                          }}
+                        >
+                          <Shield className="h-3.5 w-3.5 text-text-muted" />
+                          <span className="flex-1">{r}</span>
+                          {currentRole === r && <span className="text-primary font-semibold">✓</span>}
+                        </DropdownMenuItem>
+                      ))}
+                    </>
+                  )}
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem onClick={() => router.push("/incidents")}>
+                  <DropdownMenuItem
+                    onClick={() => {
+                      recordAuditEvent({
+                        action: "auth.logout",
+                        targetType: "system",
+                        targetId: "session",
+                        field: "session",
+                        oldValue: authSession?.email || currentUser?.name || "active",
+                        newValue: "signed out",
+                        source: "ui",
+                      });
+                      clearAuthSession();
+                      setAuthSession(null);
+                      router.push("/login");
+                    }}
+                  >
                     <LogOut className="h-3.5 w-3.5 text-text-muted" /> Sign out
                   </DropdownMenuItem>
                 </DropdownMenuContent>
@@ -326,6 +415,7 @@ export function AppShell({ children }) {
 
           {/* Dedicated Breadcrumb Bar */}
           <BreadcrumbBar />
+          </div>
 
           {/* Page Body (extra bottom padding on mobile so flat bottom bar never covers content) */}
           <main className="flex-1 p-3 sm:p-4 md:p-6 pb-[calc(68px+env(safe-area-inset-bottom))] md:pb-6 min-w-0">
@@ -339,6 +429,9 @@ export function AppShell({ children }) {
 
       <CommandPalette open={cmdOpen} onOpenChange={setCmdOpen} />
       <ShortcutOverlay open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
+      <CopilotLauncher />
     </div>
+    </IncidentPreviewProvider>
+    </CopilotProvider>
   );
 }

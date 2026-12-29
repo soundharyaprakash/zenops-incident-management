@@ -4,23 +4,23 @@ import { formatDateKeyInTimeZone } from "@/lib/timezone/timezone";
  * Shared Dashboard Constants, Targets, Summary Generator, Stats Helpers & CSV Export
  */
 
+/** ZenOps Dashboard Chart Color Tokens (sourced from CSS variables in globals.css) */
 export const PRIORITY_COLORS = {
-  P1: "#DC2626", // red-600
-  P2: "#F97316", // orange-500
-  P3: "#94A3B8", // slate-400
-  P4: "#CBD5E1", // slate-300
-  P5: "#64748B", // slate-500
+  P1: "var(--zen-p1)",
+  P2: "var(--zen-p2)",
+  P3: "var(--zen-p3)",
+  P4: "var(--zen-p4)",
 };
 
 export const SLA_BUCKET_COLORS = {
-  breached: "#DC2626",   // red
-  approaching: "#F97316", // orange
-  ongoing: "#16A34A",    // green
-  paused: "#2563EB",     // blue
+  breached: "var(--zen-sla-breached)",
+  approaching: "var(--zen-sla-approaching)",
+  ongoing: "var(--zen-sla-ongoing)",
+  paused: "var(--zen-sla-paused)",
 };
 
-export const BLUE_ACCENT = "#1F6BFF";
-export const SLATE_LINE = "#94A3B8";
+export const BLUE_ACCENT = "var(--zen-created)";  // Created line
+export const SLATE_LINE = "var(--zen-resolved)";  // Resolved line
 
 /** KPI Target Configuration */
 export const KPI_TARGETS = {

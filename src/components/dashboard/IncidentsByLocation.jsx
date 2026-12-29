@@ -40,9 +40,9 @@ export function IncidentsByLocation({ incidents = [], nowMs, loading = false }) 
 
   if (loading) {
     return (
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch">
         {Array.from({ length: 4 }).map((_, i) => (
-          <div key={i} className="h-24 rounded-card border border-border bg-surface p-4 animate-pulse" />
+          <div key={i} className="h-28 rounded-card border border-border bg-surface p-5 animate-pulse" />
         ))}
       </div>
     );
@@ -57,11 +57,11 @@ export function IncidentsByLocation({ incidents = [], nowMs, loading = false }) 
   }
 
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch">
       {locationRows.map((row) => (
         <div
           key={row.locationId}
-          className="rounded-card border border-border bg-surface p-4 shadow-card flex flex-col justify-between gap-2.5 hover:border-primary/40 transition-colors"
+          className="zen-dash-card h-full rounded-card border border-border p-5 shadow-card flex flex-col justify-between gap-3 hover:border-primary/40"
         >
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">

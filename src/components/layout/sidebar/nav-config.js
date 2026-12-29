@@ -6,7 +6,7 @@ import {
   Flame,
   Clock,
   Activity,
-  BarChart3,
+  History,
   Settings,
 } from "lucide-react";
 
@@ -40,6 +40,7 @@ export const NAV_SECTIONS = [
         href: "/incidents/board",
         icon: Kanban,
         shortcutHint: "G+B",
+        agentOnly: true,
       },
     ],
   },
@@ -53,6 +54,7 @@ export const NAV_SECTIONS = [
         href: "/incidents/dashboard",
         icon: LayoutDashboard,
         shortcutHint: "G+D",
+        agentOnly: true,
       },
       {
         id: "major",
@@ -60,6 +62,7 @@ export const NAV_SECTIONS = [
         href: "/incidents/major",
         icon: Flame,
         badgeKey: "major",
+        agentOnly: true,
       },
       {
         id: "sla",
@@ -67,6 +70,7 @@ export const NAV_SECTIONS = [
         href: "/incidents/sla",
         icon: Clock,
         badgeKey: "sla",
+        agentOnly: true,
       },
       {
         id: "alerts",
@@ -74,18 +78,14 @@ export const NAV_SECTIONS = [
         href: "/incidents/alerts",
         icon: Activity,
         badgeKey: "alerts",
+        agentOnly: true,
       },
-    ],
-  },
-  {
-    id: "insights",
-    label: "INSIGHTS",
-    items: [
       {
-        id: "reports",
-        label: "Reports",
-        href: "/incidents/dashboard#reports",
-        icon: BarChart3,
+        id: "audit",
+        label: "Audit Log",
+        href: "/incidents/audit",
+        icon: History,
+        adminOnly: true,
       },
     ],
   },

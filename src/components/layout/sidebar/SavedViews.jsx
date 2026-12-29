@@ -30,29 +30,16 @@ import { ConfirmDialog } from "@/components/itsm/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useIncidentStore } from "@/store/useIncidentStore";
+import { isRequesterRole } from "@/lib/rules/rbacRules";
+import { useLocationFilter } from "@/components/providers/LocationProvider";
 import { useTicker } from "@/components/providers/TickerProvider";
-import { computeSlaStatus } from "@/lib/rules/slaEngine";
+import { getCountForView } from "@/lib/selectors";
 import { SYSTEM_VIEW_IDS, formatBadgeCount } from "./nav-config";
 import { cn } from "@/utils";
 
 const VIEWS_OPEN_KEY = "zenops-sidebar-views-open-v1";
 const PINNED_KEY = "zenops-sidebar-pinned-v1";
-
-function countForView(view, incidents, currentUserId, nowMs) {
-  const f = view.filters || {};
-  return incidents.filter((inc) => {
-    if (f.states?.length && !f.states.includes(inc.state)) return false;
-    if (f.priorities?.length && !f.priorities.includes(inc.priority)) return false;
-    if (f.assignedToMe && inc.assignedToId !== currentUserId) return false;
-    if (f.unassignedOnly && inc.assignedToId) return false;
-    if (f.onHoldReason && inc.onHoldReason !== f.onHoldReason) return false;
-    if (f.slaStatus?.length) {
-      const s = computeSlaStatus(inc.slaResolution, nowMs).status;
-      if (!f.slaStatus.includes(s)) return false;
-    }
-    return true;
-  }).length;
-}
+const HIDDEN_SIDEBAR_VIEW_IDS = new Set(["view-all", "view-my-open"]);
 
 export function SavedViews({
   collapsed = false,
@@ -63,7 +50,9 @@ export function SavedViews({
   const addSavedView = useIncidentStore((s) => s.addSavedView);
   const updateSavedView = useIncidentStore((s) => s.updateSavedView);
   const removeSavedView = useIncidentStore((s) => s.removeSavedView);
-  const incidents = useIncidentStore((s) => s.incidents);
+  const { scopedIncidents: incidents } = useLocationFilter();
+  const businessCalendar = useIncidentStore((s) => s.settings.businessCalendar);
+  const currentRole = useIncidentStore((s) => s.currentRole);
   const currentUserId = useIncidentStore((s) => s.currentUserId);
   const pushToast = useIncidentStore((s) => s.pushToast);
   const nowMs = useTicker();
@@ -112,20 +101,25 @@ export function SavedViews({
     });
   };
 
-  const pinnedViews = useMemo(
-    () => pinnedIds.map((id) => savedViews.find((v) => v.id === id)).filter(Boolean),
-    [pinnedIds, savedViews]
+  const sidebarViews = useMemo(
+    () => savedViews.filter((v) => !HIDDEN_SIDEBAR_VIEW_IDS.has(v.id)),
+    [savedViews]
   );
 
-  const visibleViews = showAll ? savedViews : savedViews.slice(0, 5);
+  const pinnedViews = useMemo(
+    () => pinnedIds.map((id) => sidebarViews.find((v) => v.id === id)).filter(Boolean),
+    [pinnedIds, sidebarViews]
+  );
 
-  if (collapsed) return null;
+  const visibleViews = showAll ? sidebarViews : sidebarViews.slice(0, 5);
+
+  if (collapsed || isRequesterRole(currentRole)) return null;
 
   const renderViewRow = (v, isPinnedSection = false) => {
     const isActive = activeViewId === v.id;
     const isSystem = SYSTEM_VIEW_IDS.has(v.id);
     const isPinned = pinnedIds.includes(v.id);
-    const count = countForView(v, incidents, currentUserId, nowMs);
+    const count = getCountForView(v, incidents, currentUserId, nowMs, businessCalendar);
     const badgeText = formatBadgeCount(count);
 
     return (
@@ -262,7 +256,7 @@ export function SavedViews({
                   onClick={() => {
                     addSavedView({
                       name: newViewName.trim(),
-                      filters: { states: ["New", "Assigned", "In Progress", "On Hold", "Reopened"] },
+                      filters: { states: ["New", "Assigned", "In Progress", "On Hold"] },
                       scope: "personal",
                     });
                     pushToast({ title: `Saved view "${newViewName.trim()}"`, variant: "success" });
@@ -280,13 +274,13 @@ export function SavedViews({
         {sectionOpen && (
           <div className="space-y-0.5">
             {visibleViews.map((v) => renderViewRow(v, false))}
-            {savedViews.length > 5 && (
+            {sidebarViews.length > 5 && (
               <button
                 type="button"
                 onClick={() => setShowAll(!showAll)}
                 className="w-full text-left px-3 py-1 text-[12px] text-primary hover:underline cursor-pointer"
               >
-                {showAll ? "Show less" : `Show all (${savedViews.length})`}
+                {showAll ? "Show less" : `Show all (${sidebarViews.length})`}
               </button>
             )}
           </div>

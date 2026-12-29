@@ -17,9 +17,12 @@ import {
 } from "lucide-react";
 import { Command } from "cmdk";
 import { useIncidentStore } from "@/store/useIncidentStore";
-import { CIS } from "@/data/cis";
-import { USERS } from "@/data/users";
-import { KNOWLEDGE_ARTICLES } from "@/data/knowledge";
+import { isOwnIncident, isRequesterRole } from "@/lib/rules/rbacRules";
+import { getCis, getKnowledgeArticles, getUsers } from "@/services/incident-service";
+
+const CIS = getCis();
+const USERS = getUsers();
+const KNOWLEDGE_ARTICLES = getKnowledgeArticles();
 import { PriorityBadge } from "./PriorityBadge";
 
 /**
@@ -28,6 +31,9 @@ import { PriorityBadge } from "./PriorityBadge";
 export function CommandPalette({ open, onOpenChange }) {
   const router = useRouter();
   const incidents = useIncidentStore((s) => s.incidents);
+  const currentRole = useIncidentStore((s) => s.currentRole);
+  const currentUserId = useIncidentStore((s) => s.currentUserId);
+  const isRequester = isRequesterRole(currentRole);
   const recentIds = useIncidentStore((s) => s.recentIncidentIds || []);
   const [query, setQuery] = useState("");
 
@@ -50,8 +56,12 @@ export function CommandPalette({ open, onOpenChange }) {
     router.push(href);
   };
 
+  const visibleIncidents = isRequester
+    ? incidents.filter((i) => isOwnIncident(i, currentUserId))
+    : incidents;
+
   const recentIncidents = recentIds
-    .map((id) => incidents.find((i) => i.id === id))
+    .map((id) => visibleIncidents.find((i) => i.id === id))
     .filter(Boolean)
     .slice(0, 4);
 
@@ -106,44 +116,48 @@ export function CommandPalette({ open, onOpenChange }) {
 
             <Command.Group heading="Actions" className="px-1 py-1 text-meta font-semibold uppercase tracking-wider text-text-muted">
               <Command.Item
-                value="Create New Incident action"
-                onSelect={() => navigate("/incidents/new")}
+                value={isRequester ? "Report an issue portal action" : "Create New Incident action"}
+                onSelect={() => navigate(isRequester ? "/portal/incidents/new" : "/incidents/new")}
                 className="flex items-center gap-2 rounded-md px-2.5 py-2 text-[13px] text-text aria-selected:bg-surface-3 aria-selected:text-primary cursor-pointer"
               >
-                <Plus className="h-4 w-4" strokeWidth={1.5} /> Create New Incident
+                <Plus className="h-4 w-4" strokeWidth={1.5} /> {isRequester ? "Report an Issue" : "Create New Incident"}
               </Command.Item>
               <Command.Item
                 value="View My Open Incidents assign to me"
                 onSelect={() => navigate("/incidents?view=view-my-open")}
                 className="flex items-center gap-2 rounded-md px-2.5 py-2 text-[13px] text-text aria-selected:bg-surface-3 aria-selected:text-primary cursor-pointer"
               >
-                <ListFilter className="h-4 w-4" strokeWidth={1.5} /> Open My Work Queue
+                <ListFilter className="h-4 w-4" strokeWidth={1.5} /> {isRequester ? "My Incidents" : "Open My Work Queue"}
               </Command.Item>
-              <Command.Item
-                value="Go to Operations Dashboard"
-                onSelect={() => navigate("/incidents/dashboard")}
-                className="flex items-center gap-2 rounded-md px-2.5 py-2 text-[13px] text-text aria-selected:bg-surface-3 aria-selected:text-primary cursor-pointer"
-              >
-                <LayoutDashboard className="h-4 w-4" strokeWidth={1.5} /> Go to Operations Dashboard
-              </Command.Item>
-              <Command.Item
-                value="Open Major Incident Command"
-                onSelect={() => navigate("/incidents/major")}
-                className="flex items-center gap-2 rounded-md px-2.5 py-2 text-[13px] text-text aria-selected:bg-surface-3 aria-selected:text-primary cursor-pointer"
-              >
-                <Flame className="h-4 w-4 text-danger" strokeWidth={1.5} /> Open Major Incident Command
-              </Command.Item>
-              <Command.Item
-                value="Open SLA Monitor"
-                onSelect={() => navigate("/incidents/sla")}
-                className="flex items-center gap-2 rounded-md px-2.5 py-2 text-[13px] text-text aria-selected:bg-surface-3 aria-selected:text-primary cursor-pointer"
-              >
-                <Clock className="h-4 w-4" strokeWidth={1.5} /> Open SLA Monitor
-              </Command.Item>
+              {!isRequester && (
+                <>
+                  <Command.Item
+                    value="Go to Operations Dashboard"
+                    onSelect={() => navigate("/incidents/dashboard")}
+                    className="flex items-center gap-2 rounded-md px-2.5 py-2 text-[13px] text-text aria-selected:bg-surface-3 aria-selected:text-primary cursor-pointer"
+                  >
+                    <LayoutDashboard className="h-4 w-4" strokeWidth={1.5} /> Go to Operations Dashboard
+                  </Command.Item>
+                  <Command.Item
+                    value="Open Major Incident Command"
+                    onSelect={() => navigate("/incidents/major")}
+                    className="flex items-center gap-2 rounded-md px-2.5 py-2 text-[13px] text-text aria-selected:bg-surface-3 aria-selected:text-primary cursor-pointer"
+                  >
+                    <Flame className="h-4 w-4 text-danger" strokeWidth={1.5} /> Open Major Incident Command
+                  </Command.Item>
+                  <Command.Item
+                    value="Open SLA Monitor"
+                    onSelect={() => navigate("/incidents/sla")}
+                    className="flex items-center gap-2 rounded-md px-2.5 py-2 text-[13px] text-text aria-selected:bg-surface-3 aria-selected:text-primary cursor-pointer"
+                  >
+                    <Clock className="h-4 w-4" strokeWidth={1.5} /> Open SLA Monitor
+                  </Command.Item>
+                </>
+              )}
             </Command.Group>
 
             <Command.Group heading="Incidents" className="px-1 py-1 text-meta font-semibold uppercase tracking-wider text-text-muted">
-              {incidents.slice(0, 20).map((inc) => (
+              {visibleIncidents.slice(0, 20).map((inc) => (
                 <Command.Item
                   key={inc.id}
                   value={`${inc.id} ${inc.shortDescription}`}
@@ -160,6 +174,8 @@ export function CommandPalette({ open, onOpenChange }) {
               ))}
             </Command.Group>
 
+            {!isRequester && (
+              <>
             <Command.Group heading="CIs (CMDB)" className="px-1 py-1 text-meta font-semibold uppercase tracking-wider text-text-muted">
               {CIS.map((ci) => (
                 <Command.Item
@@ -193,6 +209,8 @@ export function CommandPalette({ open, onOpenChange }) {
                 </Command.Item>
               ))}
             </Command.Group>
+              </>
+            )}
 
             <Command.Group heading="Knowledge" className="px-1 py-1 text-meta font-semibold uppercase tracking-wider text-text-muted">
               {KNOWLEDGE_ARTICLES.map((kb) => (

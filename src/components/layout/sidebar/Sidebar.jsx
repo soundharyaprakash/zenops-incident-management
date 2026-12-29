@@ -6,9 +6,8 @@ import { usePathname, useRouter } from "next/navigation";
 import { PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
 import { BrandLogo } from "@/components/itsm/BrandLogo";
 import { useIncidentStore } from "@/store/useIncidentStore";
-import { useLocationFilter } from "@/components/providers/LocationProvider";
-import { useTicker } from "@/components/providers/TickerProvider";
-import { computeSlaStatus } from "@/lib/rules/slaEngine";
+import { isRequesterRole } from "@/lib/rules/rbacRules";
+import { useScopedCounts } from "@/lib/selectors/useSelectors";
 import { cn } from "@/utils";
 import { NAV_SECTIONS } from "./nav-config";
 import { ModuleSwitcher } from "./ModuleSwitcher";
@@ -25,11 +24,10 @@ const COLLAPSE_KEY = "zenops-sidebar-collapsed-v1";
 export function Sidebar({ mobileOpen = false, onMobileClose, onOpenShortcuts }) {
   const pathname = usePathname();
   const router = useRouter();
-  const nowMs = useTicker();
 
-  const { scopedIncidents: incidents, scopedAlerts: alerts } = useLocationFilter();
+  const { counts, slaSummary } = useScopedCounts();
   const currentRole = useIncidentStore((s) => s.currentRole);
-  const currentUserId = useIncidentStore((s) => s.currentUserId);
+  const isRequester = isRequesterRole(currentRole);
 
   const [collapsed, setCollapsed] = useState(false);
   const [isTablet, setIsTablet] = useState(false);
@@ -107,10 +105,10 @@ export function Sidebar({ mobileOpen = false, onMobileClose, onOpenShortcuts }) 
         gTimer = setTimeout(() => { gPressed = false; }, 800);
       } else if (gPressed) {
         const k = e.key.toLowerCase();
-        if (k === "d") { e.preventDefault(); router.push("/incidents/dashboard"); }
-        else if (k === "q") { e.preventDefault(); router.push("/incidents"); }
-        else if (k === "m") { e.preventDefault(); router.push("/incidents?view=view-my-open"); }
-        else if (k === "b") { e.preventDefault(); router.push("/incidents/board"); }
+        if (k === "m") { e.preventDefault(); router.push("/incidents?view=view-my-open"); }
+        else if (!isRequester && k === "d") { e.preventDefault(); router.push("/incidents/dashboard"); }
+        else if (!isRequester && k === "q") { e.preventDefault(); router.push("/incidents"); }
+        else if (!isRequester && k === "b") { e.preventDefault(); router.push("/incidents/board"); }
         gPressed = false;
       }
     };
@@ -120,56 +118,39 @@ export function Sidebar({ mobileOpen = false, onMobileClose, onOpenShortcuts }) 
       window.removeEventListener("keydown", onKeyDown);
       clearTimeout(gTimer);
     };
-  }, [mobileOpen, onMobileClose, router]);
+  }, [mobileOpen, onMobileClose, router, isRequester]);
 
-  // Live badge counts from store
+  // Live badge counts from shared selectors (SLA badge = breached count only using businessCalendar)
   const badges = useMemo(() => {
-    const open = incidents.filter((i) => !["Resolved", "Closed", "Cancelled"].includes(i.state));
-    const myOpenCount = open.filter((i) => i.assignedToId === currentUserId).length;
-    const activeMajorCount = open.filter((i) => i.isMajor).length;
-
-    let breaching1h = 0;
-    let breached = 0;
-    open.forEach((i) => {
-      const info = computeSlaStatus(i.slaResolution, nowMs);
-      if (info.isBreached) breached += 1;
-      else if (info.remainingMs <= 3600_000) breaching1h += 1;
-    });
-
-    const unackAlerts = alerts.filter((a) => a.status !== "Ignored").length;
-
     return {
       queue: {
-        count: open.length,
+        count: counts.queue,
         tone: "muted",
-        tooltip: `${open.length} open incidents in queue`,
+        tooltip: `${counts.queue} open incidents in queue`,
       },
       myWork: {
-        count: myOpenCount,
+        count: counts.myWork,
         tone: "muted",
-        tooltip: `${myOpenCount} open incidents assigned to you`,
+        tooltip: `${counts.myWork} open incidents assigned to you`,
       },
       major: {
-        count: activeMajorCount,
+        count: counts.major,
         tone: "danger",
-        pulse: activeMajorCount > 0,
-        tooltip: `${activeMajorCount} active major incident(s)`,
+        pulse: counts.major > 0,
+        tooltip: `${counts.major} active major incident(s)`,
       },
       sla: {
-        count: breached > 0 ? breached : breaching1h,
-        tone: breached > 0 ? "danger" : "warning",
-        tooltip:
-          breached > 0
-            ? `${breached} SLA breached · ${breaching1h} breaching within 1h`
-            : `${breaching1h} incident(s) breaching SLA within 1h`,
+        count: counts.slaBreached,
+        tone: counts.slaBreached > 0 ? "danger" : "warning",
+        tooltip: `${slaSummary.breached} SLA breached · ${slaSummary.breaching1h} breaching within 1h`,
       },
       alerts: {
-        count: unackAlerts,
+        count: counts.alerts,
         tone: "muted",
-        tooltip: `${unackAlerts} active monitoring alert(s)`,
+        tooltip: `${counts.alerts} active monitoring alert(s)`,
       },
     };
-  }, [incidents, alerts, currentUserId, nowMs]);
+  }, [counts, slaSummary]);
 
   const activeViewId = useMemo(() => {
     const params = new URLSearchParams(urlState.search);
@@ -242,9 +223,15 @@ export function Sidebar({ mobileOpen = false, onMobileClose, onOpenShortcuts }) 
           className="flex-1 overflow-y-auto overflow-x-hidden px-2 py-2 space-y-1"
         >
           {NAV_SECTIONS.map((sec) => {
-            const visibleItems = sec.items.filter(
-              (it) => !it.adminOnly || currentRole === "Admin" || currentRole === "Incident Manager"
-            );
+            const visibleItems = sec.items.filter((it) => {
+              if (it.adminOnly) {
+                return currentRole === "Admin" || currentRole === "Incident Manager";
+              }
+              if (it.agentOnly && isRequester) {
+                return false;
+              }
+              return true;
+            });
             if (!visibleItems.length) return null;
 
             return (

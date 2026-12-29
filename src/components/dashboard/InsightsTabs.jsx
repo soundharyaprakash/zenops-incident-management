@@ -9,7 +9,9 @@ import {
   Tooltip,
 } from "recharts";
 import { ArrowUpDown, ChevronDown, ChevronRight } from "lucide-react";
-import { GROUPS } from "@/data/groups";
+import { getGroups } from "@/services/incident-service";
+
+const GROUPS = getGroups();
 import { computeSlaStatus } from "@/lib/rules/slaEngine";
 import { useTimezone } from "@/components/providers/TimezoneProvider";
 import { formatEnInNumber, formatInrCompact } from "./dashboardUtils";
@@ -24,15 +26,22 @@ const TABS = [
   { id: "activity", label: "Activity pattern" },
 ];
 
-const CHANNEL_SHADES = ["#1F6BFF", "#4B8AFF", "#64748B", "#94A3B8", "#CBD5E1", "#475569"];
+const CHANNEL_SHADES = [
+  "var(--zen-channel-1)",
+  "var(--zen-channel-2)",
+  "var(--zen-channel-3)",
+  "var(--zen-channel-4)",
+  "var(--zen-channel-5)",
+  "var(--zen-channel-6)",
+];
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const ALL_BUCKETS = ["00–03", "03–06", "06–09", "09–12", "12–15", "15–18", "18–21", "21–24"];
 const HEAT_STEPS = [
   "bg-sunken",
-  "bg-brand-500/20",
-  "bg-brand-500/40",
-  "bg-brand-500/65",
-  "bg-brand-500/90",
+  "bg-[var(--zen-channel-4)]/30",
+  "bg-[var(--zen-channel-3)]/45",
+  "bg-[var(--zen-channel-1)]/70",
+  "bg-[var(--zen-channel-1)]",
 ];
 
 function ChannelTooltip({ active, payload }) {
@@ -244,7 +253,7 @@ export function InsightsTabs({
                 <div className="h-full">
                   <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
-                      <Pie data={channelMix} dataKey="value" nameKey="name" innerRadius={58} outerRadius={92} paddingAngle={2} stroke="none">
+                      <Pie data={channelMix} dataKey="value" nameKey="name" innerRadius={58} outerRadius={92} paddingAngle={3} cornerRadius={6} stroke="none">
                         {channelMix.map((_, idx) => (
                           <Cell key={idx} fill={CHANNEL_SHADES[idx % CHANNEL_SHADES.length]} />
                         ))}

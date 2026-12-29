@@ -6,8 +6,14 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/primitives";
 import { ALL_STATES } from "@/lib/rules/stateMachine";
-import { GROUPS, GROUP_MAP } from "@/data/groups";
-import { BUSINESS_SERVICES, SERVICE_MAP, CATEGORY_TREE, CHANNELS } from "@/data/services";
+import { getBusinessServices, getCategoryTree, getChannels, getGroupMap, getGroups, getServiceMap } from "@/services/incident-service";
+
+const GROUPS = getGroups();
+const GROUP_MAP = getGroupMap();
+const BUSINESS_SERVICES = getBusinessServices();
+const SERVICE_MAP = getServiceMap();
+const CATEGORY_TREE = getCategoryTree();
+const CHANNELS = getChannels();
 import { cn } from "@/utils";
 
 /**
@@ -135,7 +141,7 @@ export function FilterBar({
                   Priority
                 </div>
                 <div className="flex flex-wrap gap-1">
-                  {[1, 2, 3, 4, 5].map((p) => {
+                  {[1, 2, 3, 4].map((p) => {
                     const active = (filters.priorities || []).includes(p);
                     return (
                       <button

@@ -10,12 +10,13 @@ import { StateBadge } from "@/components/itsm/StateBadge";
 import { UserChip } from "@/components/itsm/UserChip";
 import { SlaTimer } from "@/components/itsm/SlaTimer";
 import { RecordId } from "@/components/itsm/RecordId";
-import { SERVICE_MAP } from "@/data/services";
-import { GROUP_MAP } from "@/data/groups";
-import { CI_MAP } from "@/data/cis";
 import { useIncidentStore } from "@/store/useIncidentStore";
 import { useTimezone } from "@/components/providers/TimezoneProvider";
-import { updateIncident } from "@/services/incident-service";
+import { getCiMap, getGroupMap, getServiceMap, updateIncident } from "@/services/incident-service";
+
+const SERVICE_MAP = getServiceMap();
+const GROUP_MAP = getGroupMap();
+const CI_MAP = getCiMap();
 import { formatRelativeTime } from "@/utils";
 import { formatEnInCurrency, formatInrCompact } from "./dashboardUtils";
 import { CiHoverCard } from "./CiHoverCard";

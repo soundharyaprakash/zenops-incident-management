@@ -45,11 +45,27 @@ export function CopilotProvider({ children }) {
   const [messages, setMessages] = useState([]);
   const [isThinking, setIsThinking] = useState(false);
   const [isStreaming, setIsStreaming] = useState(false);
+  const [petFeedback, setPetFeedback] = useState(null); // null | "success" | "error"
   const [contextChipDismissed, setContextChipDismissed] = useState(false);
 
   const launcherButtonRef = useRef(null);
   const streamRunRef = useRef(0);
+  const feedbackTimerRef = useRef(null);
   const prevTenantRef = useRef(activeTenant);
+
+  const flashPetFeedback = useCallback((kind, durationMs = 2000) => {
+    setPetFeedback(kind);
+    if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
+    feedbackTimerRef.current = setTimeout(() => {
+      setPetFeedback(null);
+    }, durationMs);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
+    };
+  }, []);
 
   // Clear chat & abort in-flight streams when switching tenant
   useEffect(() => {
@@ -192,8 +208,9 @@ export function CopilotProvider({ children }) {
         )
       );
       setIsStreaming(false);
+      flashPetFeedback(reply.error ? "error" : "success", 2000);
     },
-    [visibleIncidents, currentContext, currentRole, currentUserId, settings]
+    [visibleIncidents, currentContext, currentRole, currentUserId, settings, flashPetFeedback]
   );
 
   const sendMessage = useCallback(
@@ -254,6 +271,7 @@ export function CopilotProvider({ children }) {
           description: `Role "${currentRole}" lacks "${requiredPerm}".`,
           variant: "danger",
         });
+        flashPetFeedback("error", 2000);
         return;
       }
 
@@ -347,7 +365,9 @@ export function CopilotProvider({ children }) {
               : m
           )
         );
+        flashPetFeedback("success", 2000);
       } catch (err) {
+        flashPetFeedback("error", 2000);
         pushToast({
           title: err.code === "VERSION_CONFLICT" ? "Version conflict" : "Action failed",
           description: err.message,
@@ -355,7 +375,7 @@ export function CopilotProvider({ children }) {
         });
       }
     },
-    [currentRole, pushToast]
+    [currentRole, pushToast, flashPetFeedback]
   );
 
   const value = useMemo(
@@ -367,6 +387,7 @@ export function CopilotProvider({ children }) {
       messages,
       isThinking,
       isStreaming,
+      petFeedback,
       insights,
       contextChipDismissed,
       dismissContextChip,
@@ -388,6 +409,7 @@ export function CopilotProvider({ children }) {
       messages,
       isThinking,
       isStreaming,
+      petFeedback,
       insights,
       contextChipDismissed,
       dismissContextChip,

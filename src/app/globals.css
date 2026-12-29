@@ -529,10 +529,74 @@
   animation: copilotDotBounce 1.2s ease-in-out infinite;
 }
 
+@keyframes petBlink {
+  0%, 92%, 100% {
+    transform: scaleY(1);
+  }
+  95% {
+    transform: scaleY(0.12);
+  }
+}
+
+@keyframes petPulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.65;
+    transform: scale(1.12);
+  }
+}
+
+@keyframes petShake {
+  0%, 100% {
+    transform: translateX(0);
+  }
+  20%, 60% {
+    transform: translateX(-3px);
+  }
+  40%, 80% {
+    transform: translateX(3px);
+  }
+}
+
+@keyframes petThink {
+  0%, 100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  25% {
+    transform: translateY(-2px) rotate(-3deg);
+  }
+  75% {
+    transform: translateY(-2px) rotate(3deg);
+  }
+}
+
+.animate-pet-blink {
+  animation: petBlink 4.2s ease-in-out infinite;
+}
+
+.animate-pet-pulse {
+  animation: petPulse 1s ease-in-out infinite;
+}
+
+.animate-pet-shake {
+  animation: petShake 0.45s ease-in-out 2;
+}
+
+.animate-pet-think {
+  animation: petThink 1.2s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-copilot-float,
   .animate-copilot-glow,
-  .animate-copilot-dot {
+  .animate-copilot-dot,
+  .animate-pet-blink,
+  .animate-pet-pulse,
+  .animate-pet-shake,
+  .animate-pet-think {
     animation: none !important;
   }
 }

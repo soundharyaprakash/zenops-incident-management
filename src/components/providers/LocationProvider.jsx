@@ -15,7 +15,7 @@ import {
   validateLocationIdsForTenant,
 } from "@/lib/location/locations";
 
-const LOCATION_STORAGE_PREFIX = "zenops_location_";
+const LOCATION_STORAGE_PREFIX = "zenops_inc_location_";
 const ENV_STORAGE_PREFIX = "zenops_env_";
 
 const LocationContext = createContext(null);

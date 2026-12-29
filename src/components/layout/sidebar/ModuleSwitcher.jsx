@@ -26,7 +26,7 @@ const MODULES = [
   { id: "problem", label: "Problem", icon: Wrench, live: false },
   { id: "change", label: "Change", icon: GitPullRequest, live: false },
   { id: "request", label: "Service Request", icon: Inbox, live: false },
-  { id: "cmdb", label: "CMDB", icon: Database, live: true, href: "/incidents/alerts" },
+  { id: "cmdb", label: "CMDB", icon: Database, live: true, href: "/cis", crossZone: true },
 ];
 
 export function ModuleSwitcher({ collapsed = false }) {
@@ -68,6 +68,18 @@ export function ModuleSwitcher({ collapsed = false }) {
         {MODULES.map((m) => {
           const Icon = m.icon;
           const isCurrent = m.id === "incident";
+          if (m.crossZone && m.href) {
+            return (
+              <DropdownMenuItem key={m.id} asChild className="justify-between">
+                <a href={m.href}>
+                  <span className="flex items-center gap-2">
+                    <Icon className="h-4 w-4 text-text-muted" strokeWidth={1.75} />
+                    <span>{m.label}</span>
+                  </span>
+                </a>
+              </DropdownMenuItem>
+            );
+          }
           return (
             <DropdownMenuItem
               key={m.id}

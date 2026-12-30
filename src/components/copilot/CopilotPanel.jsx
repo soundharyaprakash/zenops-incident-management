@@ -121,7 +121,7 @@ export function CopilotPanel({ anchor = null }) {
   if (anchor && typeof window !== "undefined" && window.innerWidth >= 640) {
     const side = anchor.side === "left" ? "left" : "right";
     const maxH = Math.min(640, Math.max(360, window.innerHeight - 96));
-    const preferredBottom = (anchor.bottomOffset ?? 24) + 74;
+    const preferredBottom = (anchor.bottomOffset ?? 24) + 106;
     const clampedBottom = Math.max(
       16,
       Math.min(preferredBottom, window.innerHeight - maxH - 16)

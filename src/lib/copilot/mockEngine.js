@@ -5,6 +5,7 @@ import { isRequesterRole } from "@/lib/rules/rbacRules";
 import { USER_MAP, USERS } from "@/data/users";
 import { SERVICE_MAP } from "@/data/services";
 import { GROUP_MAP } from "@/data/groups";
+import { CI_MAP } from "@/data/cis";
 
 const OPEN_STATES = (i) => !["Resolved", "Closed", "Cancelled"].includes(i.state);
 
@@ -107,9 +108,23 @@ export function respond({
   const isRequester = isRequesterRole(currentRole);
   const { intent, incidentId } = matchIncidentIntent(trimmed);
   const reasoning = previewReasoningSteps(trimmed);
-  const open = incidents.filter(OPEN_STATES);
 
-  const targetId = incidentId || context?.entity?.id || null;
+  // Active entity: explicit ID in prompt > drag-to-ask petEntity > page context entity
+  const petEntity = context?.petEntity || null;
+  const activeEntity = petEntity || context?.entity || null;
+  const targetCi =
+    !isRequester && !incidentId && activeEntity?.type === "ci"
+      ? CI_MAP[activeEntity.id] || null
+      : null;
+
+  const scopedIncidents = targetCi
+    ? incidents.filter((i) => i.ciId === targetCi.id)
+    : incidents;
+  const open = scopedIncidents.filter(OPEN_STATES);
+
+  const targetId =
+    incidentId ||
+    (activeEntity?.type !== "ci" ? activeEntity?.id || null : null);
   const targetInc = targetId ? incidents.find((i) => i.id === targetId) || null : null;
 
   // ACTION: create_postmortem (ONLY when isMajor is already true; NEVER promotes)
@@ -339,14 +354,15 @@ export function respond({
     };
   }
 
-  // QUERIES
+  // QUERIES (scoped to dragged CI when petEntity.type === "ci")
   if (intent === "sla_summary") {
-    const ring = buildSlaRingCard(incidents, businessCalendar, nowMs);
+    const ring = buildSlaRingCard(scopedIncidents, businessCalendar, nowMs);
+    const scopeLabel = targetCi ? `linked to **${targetCi.name}**` : "visible";
     return {
-      text: `Resolution SLA compliance is **${ring.compliancePct}%** across **${ring.totalItems}** visible incident${ring.totalItems === 1 ? "" : "s"} (${ring.breachedCount} breached, ${ring.atRiskCount} at risk, ${ring.pausedCount} paused).`,
+      text: `Resolution SLA compliance is **${ring.compliancePct}%** across **${ring.totalItems}** ${scopeLabel} incident${ring.totalItems === 1 ? "" : "s"} (${ring.breachedCount} breached, ${ring.atRiskCount} at risk, ${ring.pausedCount} paused).`,
       reasoning,
       cards: [ring],
-      sources: [{ label: "SLA Monitor", href: "/incidents/sla" }],
+      sources: [{ label: targetCi ? targetCi.name : "SLA Monitor", href: targetCi ? `/incidents?ci=${targetCi.id}` : "/incidents/sla" }],
       followUps: ["Which SLAs are breaching soon?", "Show incidents by priority", "Show open P1 critical incidents"],
     };
   }
@@ -359,15 +375,17 @@ export function respond({
       .slice(0, 3);
     if (!list.length) {
       return {
-        text: "No open incidents are currently breached or breaching within 30 minutes.",
+        text: targetCi
+          ? `No open incidents linked to **${targetCi.name}** are currently breached or breaching within 30 minutes.`
+          : "No open incidents are currently breached or breaching within 30 minutes.",
         reasoning,
-        cards: [buildSlaRingCard(incidents, businessCalendar, nowMs)],
-        sources: [{ label: "SLA Monitor", href: "/incidents/sla" }],
+        cards: [buildSlaRingCard(scopedIncidents, businessCalendar, nowMs)],
+        sources: [{ label: targetCi ? targetCi.name : "SLA Monitor", href: targetCi ? `/incidents?ci=${targetCi.id}` : "/incidents/sla" }],
         followUps: ["Show open P1 critical incidents", "Show unassigned incidents"],
       };
     }
     return {
-      text: `Found **${list.length}** urgent SLA incident${list.length === 1 ? "" : "s"} breaching within 30m or overdue:`,
+      text: `Found **${list.length}** urgent SLA incident${list.length === 1 ? "" : "s"}${targetCi ? ` on **${targetCi.name}**` : ""} breaching within 30m or overdue:`,
       reasoning,
       cards: list.map(({ inc }) => ({ kind: "incident", incidentId: inc.id })),
       sources: list.map(({ inc }) => ({ label: inc.id, href: `/incidents/${inc.id}` })),
@@ -428,9 +446,44 @@ export function respond({
 
   if (intent === "summarize_current" && targetInc) {
     const svc = SERVICE_MAP[targetInc.businessServiceId]?.name || "—";
+    const assignee = targetInc.assignedToId ? USER_MAP[targetInc.assignedToId]?.name || targetInc.assignedToId : "Unassigned";
     const info = computeSlaStatus(targetInc.slaResolution, nowMs, businessCalendar);
     return {
-      text: `**${targetInc.id}** is a **P${targetInc.priority}** incident in **${targetInc.state}** affecting **${svc}**. Resolution SLA: **${info.formattedRemaining}**.`,
+      text: `**${targetInc.id}** is a **P${targetInc.priority}** incident in **${targetInc.state}** affecting **${svc}** (assigned to **${assignee}**). Resolution SLA: **${info.formattedRemaining}**.`,
+      reasoning,
+      cards: [{ kind: "incident", incidentId: targetInc.id }],
+      sources: [{ label: targetInc.id, href: `/incidents/${targetInc.id}` }],
+      followUps: isRequester
+        ? ["Show SLA compliance summary"]
+        : ["Acknowledge this incident", "Escalate priority for this incident", "Assign a responder to this incident"],
+    };
+  }
+
+  // CI summary when a CI is pinned via drag-to-ask
+  if (targetCi && (intent === "summarize_current" || petEntity?.type === "ci")) {
+    const groupName = GROUP_MAP[targetCi.supportGroupId]?.name || "Unassigned group";
+    const svcName = SERVICE_MAP[targetCi.businessServiceId]?.name || "—";
+    return {
+      text: `**${targetCi.name}** (${targetCi.class || "CI"}) is in **${targetCi.location || "Unassigned location"}** · Environment: **${targetCi.environment || "Unspecified"}** · Trust: **${targetCi.trustScore ?? "—"}%** · Support: **${groupName}** (${svcName}). Linked incidents: **${open.length} open** of **${scopedIncidents.length} total**.`,
+      reasoning,
+      cards: open.slice(0, 3).map((i) => ({ kind: "incident", incidentId: i.id })),
+      sources: [{ label: targetCi.name, href: `/incidents?ci=${targetCi.id}` }],
+      followUps: [
+        "Show SLA compliance summary",
+        "Which SLAs are breaching soon?",
+        "Show open P1 critical incidents",
+        "Show incidents by priority",
+      ],
+    };
+  }
+
+  // If user dragged an incident onto the robot and asked a freeform question, ground the reply on that incident
+  if (petEntity?.type === "incident" && targetInc) {
+    const svc = SERVICE_MAP[targetInc.businessServiceId]?.name || "—";
+    const assignee = targetInc.assignedToId ? USER_MAP[targetInc.assignedToId]?.name || targetInc.assignedToId : "Unassigned";
+    const info = computeSlaStatus(targetInc.slaResolution, nowMs, businessCalendar);
+    return {
+      text: `**${targetInc.id}** — ${targetInc.shortDescription}\n\nPriority **P${targetInc.priority}** · State **${targetInc.state}** · Service **${svc}** · Assignee **${assignee}** · Resolution SLA **${info.formattedRemaining}**.`,
       reasoning,
       cards: [{ kind: "incident", incidentId: targetInc.id }],
       sources: [{ label: targetInc.id, href: `/incidents/${targetInc.id}` }],

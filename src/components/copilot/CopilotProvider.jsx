@@ -11,13 +11,14 @@ import React, {
 } from "react";
 import { usePathname } from "next/navigation";
 import { useIncidentStore } from "@/store/useIncidentStore";
-import { filterIncidentForRole, hasPermission } from "@/lib/rules/rbacRules";
+import { filterIncidentForRole, hasPermission, isRequesterRole } from "@/lib/rules/rbacRules";
 import { resolvePageContext } from "@/lib/copilot/pageContext";
 import { computeIncidentInsights } from "@/lib/copilot/insights";
 import { previewReasoningSteps, respond } from "@/lib/copilot/mockEngine";
-import { getUserMap, transitionIncident, updateIncident } from "@/services/incident-service";
+import { getCiMap, getUserMap, transitionIncident, updateIncident } from "@/services/incident-service";
 
 const USER_MAP = getUserMap();
+const CI_MAP = getCiMap();
 
 const CopilotCtx = createContext(null);
 
@@ -46,12 +47,14 @@ export function CopilotProvider({ children }) {
   const [isThinking, setIsThinking] = useState(false);
   const [isStreaming, setIsStreaming] = useState(false);
   const [petFeedback, setPetFeedback] = useState(null); // null | "success" | "error"
+  const [petEntityOverride, setPetEntityOverride] = useState(null); // { type, id, label } | null
   const [contextChipDismissed, setContextChipDismissed] = useState(false);
 
   const launcherButtonRef = useRef(null);
   const streamRunRef = useRef(0);
   const feedbackTimerRef = useRef(null);
   const prevTenantRef = useRef(activeTenant);
+  const prevRoleRef = useRef(currentRole);
 
   const flashPetFeedback = useCallback((kind, durationMs = 2000) => {
     setPetFeedback(kind);
@@ -67,7 +70,7 @@ export function CopilotProvider({ children }) {
     };
   }, []);
 
-  // Clear chat & abort in-flight streams when switching tenant
+  // Clear chat, abort in-flight streams & clear pet entity context when switching tenant
   useEffect(() => {
     if (prevTenantRef.current !== activeTenant) {
       prevTenantRef.current = activeTenant;
@@ -75,9 +78,18 @@ export function CopilotProvider({ children }) {
       setIsThinking(false);
       setIsStreaming(false);
       setMessages([]);
+      setPetEntityOverride(null);
       setContextChipDismissed(false);
     }
   }, [activeTenant]);
+
+  // Clear pet entity context on role change
+  useEffect(() => {
+    if (prevRoleRef.current !== currentRole) {
+      prevRoleRef.current = currentRole;
+      setPetEntityOverride(null);
+    }
+  }, [currentRole]);
 
   // Role-filtered incidents used for EVERY answer, insight, card, and source chip
   const visibleIncidents = useMemo(
@@ -100,17 +112,62 @@ export function CopilotProvider({ children }) {
 
   useEffect(() => {
     setContextChipDismissed(false);
+    setPetEntityOverride(null);
   }, [pathname]);
 
-  const currentContext = useMemo(
-    () => ({
+  const setPetEntityContext = useCallback(
+    (type, id) => {
+      if (!type || !id) return false;
+      if (type === "incident") {
+        const inc = visibleIncidents.find((i) => i.id === id);
+        if (!inc) return false;
+        setPetEntityOverride({
+          type: "incident",
+          id: inc.id,
+          label: inc.shortDescription || inc.id,
+        });
+        setContextChipDismissed(false);
+        return true;
+      }
+      if (type === "ci") {
+        // Validate CI drops against CI data with role filtering (Requesters cannot view internal CIs)
+        if (isRequesterRole(currentRole)) return false;
+        const ci = CI_MAP[id];
+        if (!ci) return false;
+        setPetEntityOverride({
+          type: "ci",
+          id: ci.id,
+          label: ci.name || ci.id,
+        });
+        setContextChipDismissed(false);
+        return true;
+      }
+      return false;
+    },
+    [visibleIncidents, currentRole]
+  );
+
+  const clearPetEntityContext = useCallback(() => setPetEntityOverride(null), []);
+
+  const currentContext = useMemo(() => {
+    if (petEntityOverride) {
+      return {
+        ...resolvedPage,
+        pageLabel: petEntityOverride.type === "ci" ? "CI" : "Incident",
+        entity: petEntityOverride,
+        petEntity: petEntityOverride,
+        tenantName: activeTenant,
+        userName: USER_MAP[currentUserId]?.name || "User",
+        currentRole,
+      };
+    }
+    return {
       ...resolvedPage,
       tenantName: activeTenant,
       userName: USER_MAP[currentUserId]?.name || "User",
       currentRole,
-    }),
-    [resolvedPage, activeTenant, currentUserId, currentRole]
-  );
+    };
+  }, [resolvedPage, petEntityOverride, activeTenant, currentUserId, currentRole]);
 
   const insights = useMemo(
     () =>
@@ -127,7 +184,10 @@ export function CopilotProvider({ children }) {
     setTimeout(() => launcherButtonRef.current?.focus(), 0);
   }, []);
   const toggle = useCallback(() => setIsOpen((v) => !v), []);
-  const dismissContextChip = useCallback(() => setContextChipDismissed(true), []);
+  const dismissContextChip = useCallback(() => {
+    setContextChipDismissed(true);
+    setPetEntityOverride(null);
+  }, []);
 
   const clearChat = useCallback(() => {
     streamRunRef.current += 1;
@@ -388,6 +448,11 @@ export function CopilotProvider({ children }) {
       isThinking,
       isStreaming,
       petFeedback,
+      petEntityOverride,
+      setPetEntityContext,
+      clearPetEntityContext,
+      visibleIncidents,
+      businessCalendar: settings?.businessCalendar,
       insights,
       contextChipDismissed,
       dismissContextChip,
@@ -410,6 +475,11 @@ export function CopilotProvider({ children }) {
       isThinking,
       isStreaming,
       petFeedback,
+      petEntityOverride,
+      setPetEntityContext,
+      clearPetEntityContext,
+      visibleIncidents,
+      settings?.businessCalendar,
       insights,
       contextChipDismissed,
       dismissContextChip,

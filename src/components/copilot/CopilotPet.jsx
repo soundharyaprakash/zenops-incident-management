@@ -5,15 +5,12 @@ import { cn } from "@/utils";
 
 const SEVERITY_STYLES = {
   critical: {
-    badge: "bg-rose-600 text-white",
     antenna: "#F4506E",
   },
   warning: {
-    badge: "bg-amber-500 text-slate-950",
     antenna: "#F59E0B",
   },
   info: {
-    badge: "bg-[#0166FC] text-white",
     antenna: "#06DAE1",
   },
 };
@@ -50,16 +47,123 @@ export function CopilotPet(props) {
   return <CopilotPetSvg {...props} />;
 }
 
+const GREET_BODY_TEXT = "I'm here! How can I help you?";
+const GREET_BODY_CHARS = Array.from(GREET_BODY_TEXT);
+
+const GreetingSparkles = () => (
+  <>
+    {/* Soft brand-colored glow ring behind robot while greeting */}
+    <span
+      aria-hidden="true"
+      className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[68px] h-[68px] sm:w-[76px] sm:h-[76px] md:w-[94px] md:h-[94px] rounded-full border-2 border-[#06DAE1]/60 bg-[#01B5F9]/10 animate-pet-greet-glow-ring motion-reduce:hidden"
+    />
+    {/* Small CSS sparkles around the robot (smaller on mobile) */}
+    <span
+      aria-hidden="true"
+      className="pointer-events-none absolute -top-1 -left-1.5 sm:-left-2 w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-[1px] bg-[#34F4B8] animate-pet-greet-sparkle motion-reduce:hidden"
+      style={{ animationDelay: "80ms" }}
+    />
+    <span
+      aria-hidden="true"
+      className="pointer-events-none absolute top-3.5 -right-2 sm:top-4 sm:-right-2.5 w-1 h-1 sm:w-1.5 sm:h-1.5 rounded-[1px] bg-[#06DAE1] animate-pet-greet-sparkle motion-reduce:hidden"
+      style={{ animationDelay: "320ms" }}
+    />
+    <span
+      aria-hidden="true"
+      className="pointer-events-none absolute top-9 -left-2 sm:top-10 sm:-left-3 w-1 h-1 sm:w-1.5 sm:h-1.5 rounded-full bg-[#01B5F9] animate-pet-greet-sparkle motion-reduce:hidden"
+      style={{ animationDelay: "560ms" }}
+    />
+  </>
+);
+
+const GreetingBubble = ({ anchorSide = "right", placement = null, onClick }) => {
+  const horiz = placement?.horizontal || (anchorSide === "left" ? "left" : "right");
+  const vert = placement?.vertical || "top";
+  const origin = placement?.transformOrigin || (horiz === "left" ? "bottom left" : "bottom right");
+  const maxWidth = placement?.maxWidth ? `${placement.maxWidth}px` : undefined;
+
+  return (
+  <span
+    role="button"
+    tabIndex={0}
+    onPointerDown={(e) => {
+      // Prevent touch tap on bubble from initiating robot drag
+      e.stopPropagation();
+    }}
+    onClick={(e) => {
+      e.stopPropagation();
+      onClick?.();
+    }}
+    onKeyDown={(e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        e.stopPropagation();
+        onClick?.();
+      }
+    }}
+    aria-label="Hi! I'm here! How can I help you? Open Copilot"
+    style={{
+      transformOrigin: origin,
+      maxWidth,
+      touchAction: "manipulation",
+    }}
+    className={cn(
+      "pointer-events-auto cursor-pointer absolute z-30",
+      "w-max max-w-[calc(100vw-24px)] min-h-[44px] flex items-center px-3.5 py-2 rounded-full text-left text-[12px] font-medium leading-none whitespace-nowrap overflow-hidden text-ellipsis",
+      "bg-surface text-text-default border border-border-strong shadow-lg",
+      "dark:shadow-[0_8px_24px_rgba(1,181,249,0.2)]",
+      "hover:border-primary/60 transition-colors",
+      "animate-pet-greet-bubble motion-reduce:animate-none",
+      vert === "bottom" ? "top-full mt-2.5" : "bottom-full mb-2.5",
+      horiz === "left"
+        ? vert === "bottom" ? "left-0 rounded-tl-sm" : "left-0 rounded-bl-sm"
+        : vert === "bottom" ? "right-0 rounded-tr-sm" : "right-0 rounded-br-sm"
+    )}
+  >
+    {/* Reserved invisible full text prevents layout resize while typing */}
+    <span className="relative block" aria-hidden="true">
+      <span className="invisible select-none">
+        Hi 👋 {GREET_BODY_TEXT}
+      </span>
+      <span className="absolute inset-0">
+        <span className="animate-pet-greet-hi-pop motion-reduce:animate-none motion-reduce:opacity-100">
+          Hi{" "}
+          <span className="animate-pet-emoji-wave motion-reduce:animate-none">
+            👋
+          </span>
+        </span>{" "}
+        {GREET_BODY_CHARS.map((ch, idx) =>
+          ch === " " ? (
+            <React.Fragment key={idx}> </React.Fragment>
+          ) : (
+            <span
+              key={idx}
+              className="animate-pet-greet-char motion-reduce:animate-none motion-reduce:!opacity-100"
+              style={{
+                animationDelay: `${260 + Math.round((idx / Math.max(1, GREET_BODY_CHARS.length - 1)) * 1200)}ms`,
+              }}
+            >
+              {ch}
+            </span>
+          )
+        )}
+      </span>
+    </span>
+  </span>
+  );
+};
+
 function CopilotPetLayered({
   state = "idle",
   facing = "left",
+  anchorSide = "right",
+  greetingPlacement = null,
   nearSide = null,
   tapWave = false,
   isShy = false,
   isGreetingBubble = false,
   isDragWalking = false,
-  insightCount = 0,
-  highestSeverity = null,
+  onGreetingClick,
   dnd = false,
   isOpen = false,
   isDragging = false,
@@ -111,9 +215,6 @@ function CopilotPetLayered({
   const raiseRightArm =
     showShy || ((showHandRaise || showGreeting) && layerGreetSide === "right");
 
-  const sev = !dnd && highestSeverity ? SEVERITY_STYLES[highestSeverity] || SEVERITY_STYLES.info : null;
-  const showBadge = !dnd && !isOpen && insightCount > 0 && sev;
-
   const layerBase =
     "absolute inset-0 w-full h-full object-contain pointer-events-none select-none transition-transform duration-200 ease-out motion-reduce:transition-none";
 
@@ -144,19 +245,12 @@ function CopilotPetLayered({
 
   return (
     <div className="relative w-[62px] h-[72px] md:w-[82px] md:h-[96px] flex items-end justify-center select-none">
-      {/* "Hi" Speech Bubble (non-blocking) */}
-      {showGreeting && (
-        <span
-          aria-hidden="true"
-          className={cn(
-            "pointer-events-none absolute -top-5 px-2 py-0.5 rounded-full text-[11px] font-semibold leading-tight z-20",
-            "bg-surface text-text-default border border-border-strong shadow-md",
-            "animate-pet-hi-bubble motion-reduce:animate-none",
-            facing === "right" ? "-left-2" : "-right-2"
-          )}
-        >
-          Hi
-        </span>
+      {/* Greeting Speech Bubble + Sparkles/Glow Ring */}
+      {showGreeting && !isOpen && !dnd && (
+        <>
+          <GreetingSparkles />
+          <GreetingBubble anchorSide={anchorSide} placement={greetingPlacement} onClick={onGreetingClick} />
+        </>
       )}
 
       {/* Ground Shadow */}
@@ -179,6 +273,7 @@ function CopilotPetLayered({
           "relative w-full h-full transition-transform duration-200 motion-reduce:transition-none",
           "drop-shadow-[0_4px_8px_rgba(15,23,42,0.28)] dark:drop-shadow-[0_6px_14px_rgba(1,181,249,0.26)]",
           isIdle && !isOpen && "animate-pet-breathe motion-reduce:animate-none",
+          showGreeting && "animate-pet-greet-jump motion-reduce:animate-none",
           isWalking && "animate-pet-walk-bob motion-reduce:animate-none",
           showShy && "animate-pet-shy-wiggle motion-reduce:animate-none",
           isSuccess && "drop-shadow-[0_0_12px_rgba(52,244,184,0.65)]",
@@ -288,6 +383,7 @@ function CopilotPetLayered({
             className={cn(
               "absolute inset-0 z-[6] transition-transform duration-200 ease-out motion-reduce:transition-none",
               isIdle && !isOpen && "animate-pet-layer-head-idle motion-reduce:animate-none",
+              showGreeting && "animate-pet-greet-head-tilt motion-reduce:animate-none",
               isError && "animate-pet-layer-head-shake motion-reduce:animate-none"
             )}
           >
@@ -356,19 +452,6 @@ function CopilotPetLayered({
         </span>
       )}
 
-      {/* Numeric Insight Count Badge (color + count, never color only) */}
-      {showBadge && (
-        <span
-          aria-hidden="true"
-          className={cn(
-            "absolute top-0 right-0 z-20 min-w-[20px] h-5 px-1 rounded-full border-2 border-surface flex items-center justify-center font-mono text-[10px] font-bold leading-none tabular-nums shadow-sm",
-            sev.badge
-          )}
-        >
-          {insightCount > 99 ? "99+" : insightCount}
-        </span>
-      )}
-
       {/* Subtle DND Dash Dot when Do Not Disturb is active */}
       {dnd && !isOpen && (
         <span
@@ -391,13 +474,15 @@ function CopilotPetLayered({
 function CopilotPetSvg({
   state = "idle",
   facing = "left",
+  anchorSide = "right",
+  greetingPlacement = null,
   nearSide = null, // null | "left" | "right" (screen side of cursor)
   eyeOffset = null, // { x, y } | null (clamped pupil shift)
   tapWave = false,
   isShy = false,
   isGreetingBubble = false,
   isDragWalking = false,
-  insightCount = 0,
+  onGreetingClick,
   highestSeverity = null,
   dnd = false,
   isOpen = false,
@@ -453,7 +538,6 @@ function CopilotPetSvg({
       ? "#F472B6"
       : sev?.antenna || "#06DAE1";
 
-  const showBadge = !dnd && !isOpen && insightCount > 0 && sev;
   const isSleeping = displayState === "sleeping";
   const isWalking =
     (displayState === "walking" && !showShy && !showHandRaise && !showGreeting) ||
@@ -466,19 +550,12 @@ function CopilotPetSvg({
 
   return (
     <div className="relative w-16 h-[88px] flex items-end justify-center select-none">
-      {/* "Hi" Speech Bubble (non-blocking) */}
-      {showGreeting && (
-        <span
-          aria-hidden="true"
-          className={cn(
-            "pointer-events-none absolute -top-5 px-2 py-0.5 rounded-full text-[11px] font-semibold leading-tight",
-            "bg-surface text-text-default border border-border-strong shadow-md",
-            "animate-pet-hi-bubble motion-reduce:animate-none",
-            facing === "right" ? "-left-3" : "-right-3"
-          )}
-        >
-          Hi
-        </span>
+      {/* Greeting Speech Bubble + Sparkles/Glow Ring */}
+      {showGreeting && !isOpen && !dnd && (
+        <>
+          <GreetingSparkles />
+          <GreetingBubble anchorSide={anchorSide} placement={greetingPlacement} onClick={onGreetingClick} />
+        </>
       )}
 
       {/* Ground Shadow */}
@@ -506,6 +583,7 @@ function CopilotPetSvg({
         className={cn(
           "relative transition-transform duration-200 drop-shadow-md",
           isIdle && !isOpen && "animate-pet-breathe motion-reduce:animate-none",
+          showGreeting && "animate-pet-greet-jump motion-reduce:animate-none",
           isWalking && "animate-pet-walk-bob motion-reduce:animate-none",
           showShy && "animate-pet-shy-wiggle motion-reduce:animate-none",
           isError && "animate-pet-shake motion-reduce:animate-none",
@@ -759,19 +837,6 @@ function CopilotPetSvg({
           )}
         </g>
       </svg>
-
-      {/* Numeric Insight Count Badge (color + count, never color only) */}
-      {showBadge && (
-        <span
-          aria-hidden="true"
-          className={cn(
-            "absolute top-0 right-0 min-w-[20px] h-5 px-1 rounded-full border-2 border-surface flex items-center justify-center font-mono text-[10px] font-bold leading-none tabular-nums shadow-sm",
-            sev.badge
-          )}
-        >
-          {insightCount > 99 ? "99+" : insightCount}
-        </span>
-      )}
 
       {/* Subtle DND Dash Dot when Do Not Disturb is active */}
       {dnd && !isOpen && (

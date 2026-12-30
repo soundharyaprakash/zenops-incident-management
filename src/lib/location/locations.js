@@ -7,9 +7,20 @@
  */
 
 import { CI_MAP } from "@/data/cis";
+import {
+  LOCATION_REMOTE_ID,
+  LOCATION_UNASSIGNED_ID,
+  buildLocationTreeCore,
+  isActiveIncident,
+  matchesLocationFilterCore,
+  resolveRecordLocationIds as resolveRecordLocationIdsCore,
+} from "./locationRules";
 
-export const LOCATION_UNASSIGNED_ID = "__unassigned__";
-export const LOCATION_REMOTE_ID = "loc-remote-cloud";
+export { LOCATION_REMOTE_ID, LOCATION_UNASSIGNED_ID, isActiveIncident };
+
+export function resolveRecordLocationIds(record) {
+  return resolveRecordLocationIdsCore(record, CI_MAP);
+}
 
 export const ENVIRONMENT_OPTIONS = [
   "All",
@@ -134,75 +145,12 @@ export function resolveRecordEnvironment(record) {
   return ci?.environment || null;
 }
 
-export function buildLocationTree(locations = ZENDEV_LOCATION_NODES, records = []) {
-  const byId = new Map();
-  const childrenMap = new Map();
-  const directCounts = new Map();
-
-  locations.forEach((loc) => {
-    byId.set(loc.id, loc);
-    childrenMap.set(loc.id, []);
-    directCounts.set(loc.id, 0);
+export function buildLocationTree(locations = ZENDEV_LOCATION_NODES, records = [], options = {}) {
+  return buildLocationTreeCore(locations, records, {
+    ciMap: CI_MAP,
+    activeOnly: true,
+    ...options,
   });
-
-  locations.forEach((loc) => {
-    if (loc.parentId && childrenMap.has(loc.parentId)) {
-      childrenMap.get(loc.parentId).push(loc);
-    }
-  });
-
-  let unassignedCount = 0;
-  records.forEach((rec) => {
-    const locId = resolveRecordLocationId(rec);
-    if (locId && byId.has(locId)) {
-      directCounts.set(locId, (directCounts.get(locId) || 0) + 1);
-    } else {
-      unassignedCount += 1;
-    }
-  });
-
-  const nodesById = new Map();
-  const descendantsById = new Map();
-
-  function buildNode(loc, depth) {
-    const childLocs = childrenMap.get(loc.id) || [];
-    const children = childLocs.map((c) => buildNode(c, depth + 1));
-    const descendantSet = new Set([loc.id]);
-    let totalCount = directCounts.get(loc.id) || 0;
-
-    children.forEach((child) => {
-      totalCount += child.totalCount;
-      descendantsById.get(child.location.id)?.forEach((dId) => descendantSet.add(dId));
-    });
-
-    descendantsById.set(loc.id, descendantSet);
-    const node = {
-      location: loc,
-      depth,
-      directCount: directCounts.get(loc.id) || 0,
-      totalCount,
-      children,
-      descendantIds: Array.from(descendantSet),
-    };
-    nodesById.set(loc.id, node);
-    return node;
-  }
-
-  const roots = locations
-    .filter((loc) => !loc.parentId || !byId.has(loc.parentId))
-    .map((loc) => buildNode(loc, 0));
-
-  const validLocationIds = new Set([...byId.keys(), LOCATION_UNASSIGNED_ID]);
-
-  return {
-    roots,
-    byId,
-    nodesById,
-    descendantsById,
-    validLocationIds,
-    unassignedCount,
-    remoteNode: nodesById.get(LOCATION_REMOTE_ID) || null,
-  };
 }
 
 export function validateLocationIdsForTenant(ids = [], locations = ZENDEV_LOCATION_NODES) {
@@ -214,22 +162,10 @@ export function validateLocationIdsForTenant(ids = [], locations = ZENDEV_LOCATI
  * Single shared location matcher.
  * Empty `selectedIds` means "All locations".
  * Selecting a parent node matches all of its descendants.
+ * Matches own `locationId`, `ciId`, or any CI in `affectedCiIds` / `ciIds`.
  */
 export function matchesLocationFilter(record, selectedIds = [], descendantsById = null) {
-  if (!selectedIds || selectedIds.length === 0) return true;
-  const locId = resolveRecordLocationId(record);
-
-  if (!locId) {
-    return selectedIds.includes(LOCATION_UNASSIGNED_ID);
-  }
-
-  for (const sel of selectedIds) {
-    if (sel === LOCATION_UNASSIGNED_ID) continue;
-    if (sel === locId) return true;
-    const desc = descendantsById?.get(sel);
-    if (desc && desc.has(locId)) return true;
-  }
-  return false;
+  return matchesLocationFilterCore(record, selectedIds, descendantsById, CI_MAP);
 }
 
 /**
@@ -248,7 +184,7 @@ export function getLocationLabel(locId, byId = LOCATION_BY_ID) {
 
 export function formatLocationTriggerLabel(selectedIds = [], tree) {
   if (!selectedIds || selectedIds.length === 0) {
-    return { label: "All Locations", tooltip: "Showing incidents from all locations" };
+    return { label: "All locations", tooltip: "Showing incidents from all locations" };
   }
   if (selectedIds.length === 1) {
     const label = getLocationLabel(selectedIds[0], tree?.byId);

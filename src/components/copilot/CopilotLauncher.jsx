@@ -5,7 +5,6 @@ import { BellOff, Bell, Eye, EyeOff, FileText, Footprints, RotateCcw, Sparkles, 
 import { useCopilot } from "./CopilotProvider";
 import { CopilotPanel } from "./CopilotPanel";
 import { CopilotPet } from "./CopilotPet";
-import { CopilotSlaRing } from "./CopilotSlaRing";
 import {
   DEFAULT_PET_PREFS,
   PET_EDGE_MARGIN,
@@ -14,6 +13,12 @@ import {
   loadPetPrefs,
   savePetPrefs,
 } from "@/lib/copilot/petPrefs";
+import {
+  GREET_DURATION_MS,
+  GREET_INTERVAL_MS,
+  computeGreetingPlacement,
+  createGreetingScheduler,
+} from "@/lib/copilot/greetingScheduler";
 import { cn } from "@/utils";
 
 const DRAG_THRESHOLD_PX = 5;
@@ -21,8 +26,6 @@ const SLEEP_IDLE_MS = 90_000;
 const LONG_PRESS_MS = 500;
 const NEAR_ENTER_PX = 80;
 const NEAR_EXIT_PX = 110;
-const GREET_INTERVAL_MS = 30_000;
-const GREET_DURATION_MS = 3_000;
 const DRAG_WALK_STOP_MS = 140;
 const SHY_TAP_MS = 1_800;
 
@@ -42,8 +45,6 @@ export function CopilotLauncher() {
     isStreaming,
     petFeedback,
     setPetEntityContext,
-    visibleIncidents,
-    businessCalendar,
     insights,
     sendMessage,
     launcherButtonRef,
@@ -65,6 +66,7 @@ export function CopilotLauncher() {
   const [isShyHover, setIsShyHover] = useState(false);
   const [isShyTap, setIsShyTap] = useState(false);
   const [isGreetingBubble, setIsGreetingBubble] = useState(false);
+  const [greetingPlacement, setGreetingPlacement] = useState(null);
   const [dragWalking, setDragWalking] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
   const [isIdleSleep, setIsIdleSleep] = useState(false);
@@ -72,8 +74,7 @@ export function CopilotLauncher() {
   const walkStopTimerRef = useRef(null);
   const tapWaveTimerRef = useRef(null);
   const shyTapTimerRef = useRef(null);
-  const greetIntervalRef = useRef(null);
-  const greetHideTimerRef = useRef(null);
+  const greetSchedulerRef = useRef(null);
   const dragWalkStopTimerRef = useRef(null);
   const lastDragXRef = useRef(null);
   const nearSideRef = useRef(null);
@@ -120,14 +121,13 @@ export function CopilotLauncher() {
       if (walkStopTimerRef.current) clearTimeout(walkStopTimerRef.current);
       if (tapWaveTimerRef.current) clearTimeout(tapWaveTimerRef.current);
       if (shyTapTimerRef.current) clearTimeout(shyTapTimerRef.current);
-      if (greetIntervalRef.current) clearInterval(greetIntervalRef.current);
-      if (greetHideTimerRef.current) clearTimeout(greetHideTimerRef.current);
+      if (greetSchedulerRef.current) greetSchedulerRef.current.stop();
       if (dragWalkStopTimerRef.current) clearTimeout(dragWalkStopTimerRef.current);
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
     };
   }, [clearLongPress, clearDropHighlight]);
 
-  // Keep latest state in a ref so the 30s greeting interval never needs to restart
+  // Keep latest state in a ref so the single 30s greeting timer never restarts on re-render/hover/route change
   greetGuardRef.current = {
     hidden: prefs.hidden,
     dnd: prefs.dnd,
@@ -136,42 +136,41 @@ export function CopilotLauncher() {
     isThinking,
     isStreaming,
     petFeedback,
-    isIdleSleep,
     isShy: isShyHover || isShyTap,
     nearSide,
   };
 
-  // Greeting every 30s while idle: wave + "Hi" bubble for 3s (skips busy/open/dnd/hidden tab)
+  // Single drift-free scheduler: exact 30s start-to-start (5s display is inside the 30s).
+  // Skips open/DND/hidden/busy without resetting the schedule, and never bursts missed greetings.
   useEffect(() => {
     if (typeof window === "undefined") return;
-    greetIntervalRef.current = setInterval(() => {
-      const g = greetGuardRef.current;
-      if (
-        document.hidden ||
-        g.hidden ||
-        g.dnd ||
-        g.isOpen ||
-        g.isDragging ||
-        g.isThinking ||
-        g.isStreaming ||
-        g.petFeedback === "error" ||
-        g.petFeedback === "success" ||
-        g.isIdleSleep ||
-        g.isShy ||
-        g.nearSide
-      ) {
-        return;
-      }
-      setIsGreetingBubble(true);
-      if (greetHideTimerRef.current) clearTimeout(greetHideTimerRef.current);
-      greetHideTimerRef.current = setTimeout(() => {
-        setIsGreetingBubble(false);
-      }, GREET_DURATION_MS);
-    }, GREET_INTERVAL_MS);
+    const scheduler = createGreetingScheduler({
+      intervalMs: GREET_INTERVAL_MS,
+      durationMs: GREET_DURATION_MS,
+      shouldSkip: () => {
+        const g = greetGuardRef.current;
+        return Boolean(
+          document.hidden ||
+            g.hidden ||
+            g.dnd ||
+            g.isOpen ||
+            g.isDragging ||
+            g.isThinking ||
+            g.isStreaming ||
+            g.petFeedback === "error" ||
+            g.petFeedback === "success" ||
+            g.isShy ||
+            g.nearSide
+        );
+      },
+      onShow: () => setIsGreetingBubble(true),
+      onHide: () => setIsGreetingBubble(false),
+    });
+    greetSchedulerRef.current = scheduler;
 
     return () => {
-      if (greetIntervalRef.current) clearInterval(greetIntervalRef.current);
-      if (greetHideTimerRef.current) clearTimeout(greetHideTimerRef.current);
+      scheduler.stop();
+      greetSchedulerRef.current = null;
     };
   }, []);
 
@@ -616,6 +615,30 @@ export function CopilotLauncher() {
     updatePrefs({ side: "right", bottomOffset: DEFAULT_PET_PREFS.bottomOffset });
   };
 
+  // Recompute responsive greeting bubble placement (horizontal/vertical flip + clamped max-width)
+  const updateGreetingPlacement = useCallback(() => {
+    const el = launcherButtonRef.current;
+    if (!el || typeof window === "undefined") return;
+    setGreetingPlacement(
+      computeGreetingPlacement({
+        robotRect: el.getBoundingClientRect(),
+        viewportWidth: window.innerWidth,
+        viewportHeight: window.innerHeight,
+      })
+    );
+  }, [launcherButtonRef]);
+
+  useEffect(() => {
+    if (!isGreetingBubble || typeof window === "undefined") return;
+    updateGreetingPlacement();
+    window.addEventListener("resize", updateGreetingPlacement, { passive: true });
+    window.addEventListener("orientationchange", updateGreetingPlacement, { passive: true });
+    return () => {
+      window.removeEventListener("resize", updateGreetingPlacement);
+      window.removeEventListener("orientationchange", updateGreetingPlacement);
+    };
+  }, [isGreetingBubble, prefs.side, prefs.bottomOffset, updateGreetingPlacement]);
+
   const isMobileViewport = mounted && typeof window !== "undefined" && window.innerWidth < 768;
   const side = prefs.side === "left" ? "left" : "right";
   const restingStyle = dragPos
@@ -644,8 +667,8 @@ export function CopilotLauncher() {
         style={restingStyle}
         className={cn(
           "fixed z-[70] group no-print",
-          isMobileViewport && "bottom-[72px] right-[16px]",
-          !mounted && "bottom-[72px] md:bottom-[24px] right-[16px] md:right-[24px]",
+          isMobileViewport && "bottom-[calc(72px+env(safe-area-inset-bottom))] right-[calc(12px+env(safe-area-inset-right))]",
+          !mounted && "bottom-[calc(72px+env(safe-area-inset-bottom))] md:bottom-[24px] right-[calc(12px+env(safe-area-inset-right))] md:right-[24px]",
           !dragPos && "transition-[left,right,bottom,transform] duration-[650ms] ease-in-out motion-reduce:transition-none",
           isOpen && "max-sm:hidden"
         )}
@@ -816,21 +839,22 @@ export function CopilotLauncher() {
               "hover:scale-[1.04] transition-transform duration-150 motion-reduce:transition-none"
             )}
           >
-            <CopilotSlaRing
-              incidents={visibleIncidents}
-              businessCalendar={businessCalendar}
-              hidden={isOpen || isDragging}
-            />
             <CopilotPet
               state={petState}
               facing={facing}
+              anchorSide={side}
+              greetingPlacement={greetingPlacement}
               nearSide={nearSide}
               eyeOffset={eyeOffset}
               tapWave={tapWave}
               isShy={isShyHover || isShyTap}
               isGreetingBubble={isGreetingBubble}
               isDragWalking={dragWalking}
-              insightCount={insights.length}
+              onGreetingClick={() => {
+                greetSchedulerRef.current?.dismiss();
+                setIsGreetingBubble(false);
+                if (!isOpen) open();
+              }}
               highestSeverity={highestSeverity}
               dnd={prefs.dnd}
               isOpen={isOpen}

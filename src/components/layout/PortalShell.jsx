@@ -13,7 +13,9 @@ import {
   Shield,
   Sun,
   Ticket,
+  User,
 } from "lucide-react";
+import { SessionTimeoutWatcher } from "@/components/auth/SessionTimeoutWatcher";
 import { BrandLogo } from "@/components/itsm/BrandLogo";
 import { Button } from "@/components/ui/button";
 import {
@@ -246,6 +248,9 @@ export function PortalShell({ children }) {
                 </>
               )}
               <DropdownMenuSeparator />
+              <DropdownMenuItem onClick={() => router.push("/profile")}>
+                <User className="h-3.5 w-3.5 text-text-muted" /> Profile
+              </DropdownMenuItem>
               <DropdownMenuItem
                 onClick={() => {
                   recordAuditEvent({
@@ -304,6 +309,7 @@ export function PortalShell({ children }) {
       <main className="flex-1 p-4 sm:p-6 min-w-0">
         {children}
       </main>
+      <SessionTimeoutWatcher />
     </div>
   );
 }

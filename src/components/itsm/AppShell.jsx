@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { Sidebar } from "@/components/layout/sidebar/Sidebar";
 import { PortalShell } from "@/components/layout/PortalShell";
+import { SessionTimeoutWatcher } from "@/components/auth/SessionTimeoutWatcher";
 import { MobileBottomNav } from "@/components/layout/MobileBottomNav";
 import { MobileScopeSheet } from "@/components/layout/MobileScopeSheet";
 import { BrandLogo } from "./BrandLogo";
@@ -69,6 +70,7 @@ export function AppShell({ children }) {
   const isAuthRoute =
     pathname === "/login" ||
     pathname === "/signup" ||
+    pathname === "/terms" ||
     pathname === "/forgot-password" ||
     pathname === "/verify-otp" ||
     pathname === "/reset-password";
@@ -360,7 +362,7 @@ export function AppShell({ children }) {
                     <div className="text-meta font-normal text-text-muted">{currentRole}</div>
                   </DropdownMenuLabel>
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem onClick={() => router.push("/incidents?view=view-my-open")}>
+                  <DropdownMenuItem onClick={() => router.push("/profile")}>
                     <User className="h-3.5 w-3.5 text-text-muted" /> Profile
                   </DropdownMenuItem>
                   {!isRequester && (
@@ -430,6 +432,7 @@ export function AppShell({ children }) {
       <CommandPalette open={cmdOpen} onOpenChange={setCmdOpen} />
       <ShortcutOverlay open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
       <CopilotLauncher />
+      <SessionTimeoutWatcher />
     </div>
     </IncidentPreviewProvider>
     </CopilotProvider>

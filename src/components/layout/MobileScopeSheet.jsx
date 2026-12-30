@@ -148,8 +148,24 @@ export function MobileScopeSheet() {
                       )}
                     >
                       <span className="truncate">{node.location.name}</span>
-                      <span className="font-mono text-xs tabular-nums text-text-muted ml-2">
-                        {node.totalCount}
+                      <span className="inline-flex items-center gap-1.5 shrink-0 ml-2">
+                        {(node.location.regionCode || node.location.code) && (
+                          <span className="font-mono text-[10px] text-text-muted/80">
+                            {node.location.regionCode || node.location.code}
+                          </span>
+                        )}
+                        <span
+                          className={cn(
+                            "inline-flex items-center justify-center min-w-[22px] rounded-full px-1.5 py-0.5 font-mono text-[11px] font-semibold tabular-nums leading-none",
+                            active
+                              ? "bg-primary/15 text-primary"
+                              : node.totalCount > 0
+                              ? "bg-sunken text-text-default"
+                              : "bg-sunken/60 text-text-muted"
+                          )}
+                        >
+                          {node.totalCount}
+                        </span>
                       </span>
                     </button>
                   );
@@ -166,7 +182,14 @@ export function MobileScopeSheet() {
                   )}
                 >
                   <span>Unassigned</span>
-                  <span className="font-mono text-xs tabular-nums text-text-muted ml-2">
+                  <span
+                    className={cn(
+                      "inline-flex items-center justify-center min-w-[22px] rounded-full px-1.5 py-0.5 font-mono text-[11px] font-semibold tabular-nums leading-none ml-2",
+                      selectedSet.has(LOCATION_UNASSIGNED_ID)
+                        ? "bg-primary/15 text-primary"
+                        : "bg-sunken text-text-default"
+                    )}
+                  >
                     {locationTree.unassignedCount}
                   </span>
                 </button>

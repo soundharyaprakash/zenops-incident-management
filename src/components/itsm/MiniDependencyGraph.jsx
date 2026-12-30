@@ -3,9 +3,7 @@
 import React, { useMemo } from "react";
 import { ReactFlow, Background, Controls, MarkerType } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { getCiMap } from "@/services/incident-service";
-
-const CI_MAP = getCiMap();
+import { useCmdbData } from "@/components/providers/CmdbDataProvider";
 
 /**
  * Mini CI Dependency Graph (1 hop upstream + current CI + 1 hop downstream).
@@ -13,13 +11,14 @@ const CI_MAP = getCiMap();
  * @param {{ ciId: string, height?: number }} props
  */
 export function MiniDependencyGraph({ ciId, height = 210 }) {
-  const ci = CI_MAP[ciId];
+  const { status, ciMap } = useCmdbData();
+  const ci = ciId ? ciMap[ciId] : null;
 
   const { nodes, edges } = useMemo(() => {
     if (!ci) return { nodes: [], edges: [] };
 
-    const ups = (ci.upstreamIds || []).map((id) => CI_MAP[id]).filter(Boolean);
-    const downs = (ci.downstreamIds || []).map((id) => CI_MAP[id]).filter(Boolean);
+    const ups = (ci.upstreamIds || []).map((id) => ciMap[id]).filter(Boolean);
+    const downs = (ci.downstreamIds || []).map((id) => ciMap[id]).filter(Boolean);
 
     const n = [];
     const e = [];
@@ -92,12 +91,18 @@ export function MiniDependencyGraph({ ciId, height = 210 }) {
     });
 
     return { nodes: n, edges: e };
-  }, [ci]);
+  }, [ci, ciMap]);
 
   if (!ci) {
+    const emptyMsg =
+      status === "missing"
+        ? "Open CMDB first to load CIs"
+        : ciId && status === "ready"
+        ? "CI not found"
+        : "No Configuration Item linked.";
     return (
       <div className="rounded-md border border-dashed border-border p-4 text-center text-xs text-text-muted">
-        No Configuration Item linked.
+        {emptyMsg}
       </div>
     );
   }

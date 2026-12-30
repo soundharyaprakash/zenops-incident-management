@@ -8,11 +8,14 @@ export function DetailSidebarLeft({
   incident,
   BUSINESS_SERVICES,
   CIS,
+  cmdbStatus,
   GROUPS,
   groupMembers,
   safeUpdate,
   formatDateTime,
 }) {
+  const hasLinkedCi = Boolean(incident.ciId);
+  const linkedCiExists = hasLinkedCi && CIS.some((c) => c.id === incident.ciId);
   return (
     <aside className="rounded-lg border border-border bg-surface p-3.5 space-y-4 text-xs">
       <div>
@@ -52,9 +55,19 @@ export function DetailSidebarLeft({
           <select
             value={incident.ciId || ""}
             onChange={(e) => safeUpdate({ ciId: e.target.value })}
-            className="h-7 w-full rounded border border-border bg-surface px-2 text-xs"
+            disabled={cmdbStatus === "missing" && !hasLinkedCi}
+            className="h-7 w-full rounded border border-border bg-surface px-2 text-xs disabled:opacity-60"
           >
-            <option value="">None</option>
+            <option value="">
+              {cmdbStatus === "missing" ? "Open CMDB first to load CIs" : "None"}
+            </option>
+            {hasLinkedCi && !linkedCiExists && (
+              <option value={incident.ciId}>
+                {cmdbStatus === "missing"
+                  ? `${incident.ciId} (Open CMDB first to load CIs)`
+                  : `CI not found (${incident.ciId})`}
+              </option>
+            )}
             {CIS.map((c) => (
               <option key={c.id} value={c.id}>{c.name}</option>
             ))}

@@ -1,6 +1,7 @@
 import { Inter, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 import { ThemeProvider } from "@/components/providers/ThemeProvider";
+import { CmdbDataProvider } from "@/components/providers/CmdbDataProvider";
 import { TickerProvider } from "@/components/providers/TickerProvider";
 import { TimezoneProvider } from "@/components/providers/TimezoneProvider";
 import { LocationProvider } from "@/components/providers/LocationProvider";
@@ -40,14 +41,16 @@ export default function RootLayout({ children }) {
     <html lang="en" suppressHydrationWarning className={`${inter.variable} ${jetbrainsMono.variable}`}>
       <body className="font-sans antialiased">
         <ThemeProvider>
-          <TimezoneProvider>
-            <LocationProvider>
-              <TickerProvider>
-                <AppShell>{children}</AppShell>
-                <Toaster />
-              </TickerProvider>
-            </LocationProvider>
-          </TimezoneProvider>
+          <CmdbDataProvider>
+            <TimezoneProvider>
+              <LocationProvider>
+                <TickerProvider>
+                  <AppShell>{children}</AppShell>
+                  <Toaster />
+                </TickerProvider>
+              </LocationProvider>
+            </TimezoneProvider>
+          </CmdbDataProvider>
         </ThemeProvider>
       </body>
     </html>

@@ -28,9 +28,9 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useIncidentStore } from "@/store/useIncidentStore";
+import { useCmdbData } from "@/components/providers/CmdbDataProvider";
 import {
   addJournalEntry,
-  getCiMap,
   getGroupMap,
   getGroups,
   getServiceMap,
@@ -55,7 +55,7 @@ function IncidentQueueContent() {
   const GROUP_MAP = getGroupMap();
   const GROUPS = getGroups();
   const SERVICE_MAP = getServiceMap();
-  const CI_MAP = getCiMap();
+  const { ciMap: CI_MAP } = useCmdbData();
 
   const { formatDateTime, formatDateKey, timezone } = useTimezone();
   const { selectedLocationIds, selectedEnvironment, isScopeActive, locationTree } = useLocationFilter();

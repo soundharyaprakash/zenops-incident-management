@@ -3,6 +3,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { useIncidentStore } from "@/store/useIncidentStore";
+import { useCmdbData } from "@/components/providers/CmdbDataProvider";
 import { filterIncidentForRole } from "@/lib/rules/rbacRules";
 import {
   ENVIRONMENT_OPTIONS,
@@ -50,6 +51,7 @@ export function LocationProvider({ children }) {
   const alerts = useIncidentStore((s) => s.alerts || []);
   const currentRole = useIncidentStore((s) => s.currentRole);
   const currentUserId = useIncidentStore((s) => s.currentUserId);
+  const { ciMap } = useCmdbData();
 
   const visibleIncidents = useMemo(
     () =>
@@ -184,8 +186,8 @@ export function LocationProvider({ children }) {
 
   // Build tree with INCIDENT counts (not CI counts)
   const locationTree = useMemo(
-    () => buildLocationTree(locations, visibleIncidents),
-    [locations, visibleIncidents]
+    () => buildLocationTree(locations, visibleIncidents, ciMap),
+    [locations, visibleIncidents, ciMap]
   );
 
   const validSelectedIds = useMemo(
@@ -204,9 +206,10 @@ export function LocationProvider({ children }) {
         visibleIncidents,
         validSelectedIds,
         locationTree.descendantsById,
-        selectedEnvironment
+        selectedEnvironment,
+        ciMap
       ),
-    [visibleIncidents, validSelectedIds, locationTree.descendantsById, selectedEnvironment]
+    [visibleIncidents, validSelectedIds, locationTree.descendantsById, selectedEnvironment, ciMap]
   );
 
   const scopedAlerts = useMemo(
@@ -215,16 +218,17 @@ export function LocationProvider({ children }) {
         alerts,
         validSelectedIds,
         locationTree.descendantsById,
-        selectedEnvironment
+        selectedEnvironment,
+        ciMap
       ),
-    [alerts, validSelectedIds, locationTree.descendantsById, selectedEnvironment]
+    [alerts, validSelectedIds, locationTree.descendantsById, selectedEnvironment, ciMap]
   );
 
   const isRecordInScope = useCallback(
     (record) =>
-      matchesLocationFilter(record, validSelectedIds, locationTree.descendantsById) &&
-      matchesEnvironmentFilter(record, selectedEnvironment),
-    [validSelectedIds, locationTree.descendantsById, selectedEnvironment]
+      matchesLocationFilter(record, validSelectedIds, locationTree.descendantsById, ciMap) &&
+      matchesEnvironmentFilter(record, selectedEnvironment, ciMap),
+    [validSelectedIds, locationTree.descendantsById, selectedEnvironment, ciMap]
   );
 
   const triggerMeta = useMemo(

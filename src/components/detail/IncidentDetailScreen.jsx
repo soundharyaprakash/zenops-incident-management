@@ -46,6 +46,7 @@ import { WorkspaceSkeleton } from "@/components/itsm/Skeletons";
 import { EmptyState } from "@/components/ui/empty-state";
 import { OutOfScopeNotice } from "@/components/itsm/OutOfScopeNotice";
 import { useIncidentStore } from "@/store/useIncidentStore";
+import { useCmdbData } from "@/components/providers/CmdbDataProvider";
 import { usePermission } from "@/lib/rbac";
 import { filterIncidentForRole, isRequesterRole } from "@/lib/rules/rbacRules";
 import { useTicker } from "@/components/providers/TickerProvider";
@@ -53,8 +54,6 @@ import { useTimezone } from "@/components/providers/TimezoneProvider";
 import {
   createIncident,
   getBusinessServices,
-  getCiMap,
-  getCis,
   getGroupMap,
   getGroups,
   getKnowledgeArticles,
@@ -83,8 +82,7 @@ export function IncidentDetailScreen() {
   const BUSINESS_SERVICES = getBusinessServices();
   const RESOLUTION_CODES = getResolutionCodes();
   const SERVICE_MAP = getServiceMap();
-  const CI_MAP = getCiMap();
-  const CIS = getCis();
+  const { status: cmdbStatus, ciMap: CI_MAP, cis: CIS } = useCmdbData();
   const KNOWLEDGE_ARTICLES = getKnowledgeArticles();
   const MONITORING_ALERTS = getMonitoringAlerts();
 
@@ -560,6 +558,7 @@ export function IncidentDetailScreen() {
           incident={incident}
           BUSINESS_SERVICES={BUSINESS_SERVICES}
           CIS={CIS}
+          cmdbStatus={cmdbStatus}
           GROUPS={GROUPS}
           groupMembers={groupMembers}
           safeUpdate={safeUpdate}
@@ -598,6 +597,7 @@ export function IncidentDetailScreen() {
             incident={incident}
             caller={caller}
             ci={ci}
+            cmdbStatus={cmdbStatus}
             isRequester={isRequester}
             USER_MAP={USER_MAP}
             GROUP_MAP={GROUP_MAP}

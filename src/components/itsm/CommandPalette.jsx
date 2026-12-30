@@ -18,9 +18,9 @@ import {
 import { Command } from "cmdk";
 import { useIncidentStore } from "@/store/useIncidentStore";
 import { isOwnIncident, isRequesterRole } from "@/lib/rules/rbacRules";
-import { getCis, getKnowledgeArticles, getUsers } from "@/services/incident-service";
+import { useCmdbData } from "@/components/providers/CmdbDataProvider";
+import { getKnowledgeArticles, getUsers } from "@/services/incident-service";
 
-const CIS = getCis();
 const USERS = getUsers();
 const KNOWLEDGE_ARTICLES = getKnowledgeArticles();
 import { PriorityBadge } from "./PriorityBadge";
@@ -30,6 +30,7 @@ import { PriorityBadge } from "./PriorityBadge";
  */
 export function CommandPalette({ open, onOpenChange }) {
   const router = useRouter();
+  const { status: cmdbStatus, cis: liveCis } = useCmdbData();
   const incidents = useIncidentStore((s) => s.incidents);
   const currentRole = useIncidentStore((s) => s.currentRole);
   const currentUserId = useIncidentStore((s) => s.currentUserId);
@@ -177,20 +178,26 @@ export function CommandPalette({ open, onOpenChange }) {
             {!isRequester && (
               <>
             <Command.Group heading="CIs (CMDB)" className="px-1 py-1 text-meta font-semibold uppercase tracking-wider text-text-muted">
-              {CIS.map((ci) => (
-                <Command.Item
-                  key={ci.id}
-                  value={`${ci.name} ${ci.class} ${ci.location}`}
-                  onSelect={() => navigate(`/incidents?ci=${ci.id}`)}
-                  className="flex items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-[13px] text-text aria-selected:bg-surface-3 cursor-pointer"
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <Server className="h-3.5 w-3.5 text-text-muted shrink-0" strokeWidth={1.5} />
-                    <span className="font-mono text-secondary">{ci.name}</span>
-                  </div>
-                  <span className="text-meta text-text-muted">{ci.class}</span>
-                </Command.Item>
-              ))}
+              {cmdbStatus === "missing" ? (
+                <div className="px-2.5 py-2 text-xs text-text-muted">
+                  Open CMDB first to load CIs
+                </div>
+              ) : (
+                liveCis.map((ci) => (
+                  <Command.Item
+                    key={ci.id}
+                    value={`${ci.name} ${ci.class} ${ci.location}`}
+                    onSelect={() => navigate(`/incidents?ci=${ci.id}`)}
+                    className="flex items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-[13px] text-text aria-selected:bg-surface-3 cursor-pointer"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Server className="h-3.5 w-3.5 text-text-muted shrink-0" strokeWidth={1.5} />
+                      <span className="font-mono text-secondary">{ci.name}</span>
+                    </div>
+                    <span className="text-meta text-text-muted">{ci.class}</span>
+                  </Command.Item>
+                ))
+              )}
             </Command.Group>
 
             <Command.Group heading="People" className="px-1 py-1 text-meta font-semibold uppercase tracking-wider text-text-muted">

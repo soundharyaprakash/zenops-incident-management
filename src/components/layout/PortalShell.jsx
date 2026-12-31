@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
@@ -30,6 +30,7 @@ import { filterNotificationsForRole } from "@/lib/rules/notifications";
 import { isOwnIncident, isRequesterRole } from "@/lib/rules/rbacRules";
 import { getUserMap, recordAuditEvent } from "@/services/incident-service";
 import { clearAuthSession, getAuthSession } from "@/lib/auth/demoAuth";
+import { clearCmdbLocalSession, getCmdbSession } from "@/lib/auth/cmdbSession";
 import { cn, getInitials } from "@/utils";
 
 const USER_MAP = getUserMap();
@@ -54,9 +55,19 @@ export function PortalShell({ children }) {
   const markAllNotificationsRead = useIncidentStore((s) => s.markAllNotificationsRead);
 
   const isRequester = isRequesterRole(currentRole);
-  const authSession = typeof window !== "undefined" ? getAuthSession() : null;
+  const [authSession, setAuthSession] = useState(null);
+  useEffect(() => {
+    setAuthSession(getCmdbSession() || getAuthSession());
+  }, [pathname]);
   const canSwitchRole = (authSession?.role || currentRole) === "Admin";
-  const currentUser = USER_MAP[currentUserId] || (authSession ? { name: authSession.name } : null);
+  const baseUser = USER_MAP[currentUserId];
+  const currentUser = authSession
+    ? {
+        ...baseUser,
+        name: authSession.name || baseUser?.name || "ZenOps User",
+        email: authSession.email || baseUser?.email || "",
+      }
+    : baseUser || null;
 
   const ownIncidentIds = useMemo(
     () => new Set(incidents.filter((i) => isOwnIncident(i, currentUserId)).map((i) => i.id)),
@@ -258,7 +269,9 @@ export function PortalShell({ children }) {
                     source: "ui",
                   });
                   clearAuthSession();
-                  router.push("/login");
+                  clearCmdbLocalSession();
+                  setAuthSession(null);
+                  window.location.assign("/logout");
                 }}
               >
                 <LogOut className="h-3.5 w-3.5 text-text-muted" /> Sign out

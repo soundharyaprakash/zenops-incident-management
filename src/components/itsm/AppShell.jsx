@@ -49,6 +49,7 @@ import { filterNotificationsForRole } from "@/lib/rules/notifications";
 import { isOwnIncident, isRequesterRole } from "@/lib/rules/rbacRules";
 import { getUserMap, recordAuditEvent } from "@/services/incident-service";
 import { clearAuthSession, getAuthSession } from "@/lib/auth/demoAuth";
+import { clearCmdbLocalSession, getCmdbSession } from "@/lib/auth/cmdbSession";
 
 const USER_MAP = getUserMap();
 import { cn, getInitials } from "@/utils";
@@ -77,15 +78,18 @@ export function AppShell({ children }) {
 
   useEffect(() => {
     setMounted(true);
-    const session = getAuthSession();
+    // CMDB `zenops_session` cookie is the primary session when running behind CMDB Multi-Zones.
+    // Fall back to Incident's demo session only if no CMDB cookie is present.
+    const session = getCmdbSession() || getAuthSession();
     setAuthSession(session);
     if (session) {
       setSessionUser(session);
     } else if (!isAuthRoute) {
-      router.replace("/login");
+      const nextTarget = `${window.location.pathname}${window.location.search}`;
+      window.location.replace(`/login?next=${encodeURIComponent(nextTarget)}`);
     }
     setAuthChecked(true);
-  }, [pathname, isAuthRoute, router, setSessionUser]);
+  }, [pathname, isAuthRoute, setSessionUser]);
 
   const incidents = useIncidentStore((s) => s.incidents);
   const currentRole = useIncidentStore((s) => s.currentRole);
@@ -120,7 +124,14 @@ export function AppShell({ children }) {
     ? Math.max(0, new Date(primaryMajor.nextUpdateDueAt).getTime() - nowMs)
     : 0;
 
-  const currentUser = USER_MAP[currentUserId] || (authSession ? { name: authSession.name, email: authSession.email } : null);
+  const baseUser = USER_MAP[currentUserId];
+  const currentUser = authSession
+    ? {
+        ...baseUser,
+        name: authSession.name || baseUser?.name || "ZenOps User",
+        email: authSession.email || baseUser?.email || "",
+      }
+    : baseUser || null;
   const isRequester = isRequesterRole(currentRole);
   const canSwitchRole = (authSession?.role || currentRole) === "Admin";
 
@@ -402,8 +413,9 @@ export function AppShell({ children }) {
                         source: "ui",
                       });
                       clearAuthSession();
+                      clearCmdbLocalSession();
                       setAuthSession(null);
-                      router.push("/login");
+                      window.location.assign("/logout");
                     }}
                   >
                     <LogOut className="h-3.5 w-3.5 text-text-muted" /> Sign out

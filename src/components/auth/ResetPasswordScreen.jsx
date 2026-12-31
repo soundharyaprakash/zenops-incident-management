@@ -85,7 +85,7 @@ export function ResetPasswordScreen() {
             </p>
           </div>
           <Button asChild variant="primary" className="w-full h-9">
-            <Link href="/login">Return to sign in</Link>
+            <a href="/login">Return to sign in</a>
           </Button>
         </div>
       </AuthLayout>

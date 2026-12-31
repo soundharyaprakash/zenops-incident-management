@@ -196,9 +196,9 @@ export function SignupScreen() {
 
         <p className="text-center text-xs text-text-muted pt-0.5">
           Already have an account?{" "}
-          <Link href="/login" className="text-primary font-medium hover:underline">
+          <a href="/login" className="text-primary font-medium hover:underline">
             Sign in
-          </Link>
+          </a>
         </p>
       </form>
     </AuthLayout>

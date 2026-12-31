@@ -245,11 +245,14 @@ export function DataTable({
   const visibleLeafCols = table.getVisibleLeafColumns();
   const rowHeight = DENSITY_HEIGHT[density] || DENSITY_HEIGHT.default;
 
+  const lastVisibleKeyRef = useRef("");
+  const visibleKey = rows.map((r) => r.id).join("|");
   useEffect(() => {
-    if (onVisibleRowsChange) {
-      onVisibleRowsChange(rows.map((r) => r.original));
-    }
-  }, [rows, onVisibleRowsChange]);
+    if (!onVisibleRowsChange) return;
+    if (lastVisibleKeyRef.current === visibleKey) return;
+    lastVisibleKeyRef.current = visibleKey;
+    onVisibleRowsChange(rows.map((r) => r.original));
+  }, [visibleKey, rows, onVisibleRowsChange]);
 
   // Single source of truth pixel widths shared identically by header and body
   const colWidths = useMemo(() => {

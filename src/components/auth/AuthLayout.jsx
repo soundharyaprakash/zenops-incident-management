@@ -50,9 +50,9 @@ export function AuthLayout({ children, title, subtitle }) {
 
         <div className="relative z-10 space-y-6">
           <div className="flex items-center justify-between gap-3">
-            <Link href="/login" aria-label="ZenOps Incident Management" className="inline-flex items-center shrink-0">
+            <a href="/login" aria-label="ZenOps Incident Management" className="inline-flex items-center shrink-0">
               <BrandLogo surface="dark" heightClass="h-10" />
-            </Link>
+            </a>
             <span className="inline-flex items-center rounded-full border border-[#01B5F9]/35 bg-[#01B5F9]/10 px-2.5 py-0.5 text-[11px] font-medium text-[#7CE7FF]">
               Enterprise Incident Management
             </span>
@@ -101,9 +101,9 @@ export function AuthLayout({ children, title, subtitle }) {
       <div className="flex-1 flex flex-col min-w-0 min-h-0 relative bg-app">
         {/* Top bar: compact brand header (< 1024px) + theme toggle */}
         <header className="shrink-0 h-14 px-4 sm:px-6 flex items-center justify-between">
-          <Link href="/login" aria-label="ZenOps" className="lg:hidden inline-flex items-center shrink-0">
+          <a href="/login" aria-label="ZenOps" className="lg:hidden inline-flex items-center shrink-0">
             <BrandLogo surface="auto" heightClass="h-10" />
-          </Link>
+          </a>
           <span className="hidden lg:inline-block text-[11px] text-text-muted">
             ZenDev Software Technologies · Demo Environment
           </span>

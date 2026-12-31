@@ -4,6 +4,7 @@ import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } fr
 import { useRouter, useSearchParams } from "next/navigation";
 import { AlertCircle, AlertTriangle, Clock, Flame, Hourglass, UserX } from "lucide-react";
 import { useIncidentStore } from "@/store/useIncidentStore";
+import { useCmdbData } from "@/components/providers/CmdbDataProvider";
 import { useLocationFilter } from "@/components/providers/LocationProvider";
 import { getActiveAlerts } from "@/lib/selectors";
 import { ScopeEmptyState } from "@/components/itsm/ScopeEmptyState";
@@ -12,7 +13,6 @@ import { useTimezone } from "@/components/providers/TimezoneProvider";
 import { computeSlaStatus } from "@/lib/rules/slaEngine";
 import {
   getBusinessServices,
-  getCiMap,
   getGroupMap,
   getGroups,
   getServiceMap,
@@ -78,7 +78,7 @@ function DashboardContent() {
   const SERVICE_MAP = getServiceMap();
   const GROUPS = getGroups();
   const GROUP_MAP = getGroupMap();
-  const CI_MAP = getCiMap();
+  const { ciMap: CI_MAP } = useCmdbData();
 
   const router = useRouter();
   const searchParams = useSearchParams();

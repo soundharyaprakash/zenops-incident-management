@@ -2,8 +2,6 @@
  * Master Location Hierarchy, Tree Builder & Shared Location Filter Selector
  *
  * Mirrors CMDB `locations.ts` IDs for ZenDev Software Technologies (CMP_1001_ZENDEV).
- * NOTE: Per approved decision, `loc-in-hyd-dc1` ("Hyderabad DC1", Data Center) is added
- * under `loc-in-hyd`. The CMDB repo's `locations.ts` should add the same node to stay aligned.
  */
 
 import { CI_MAP } from "@/data/cis";
@@ -35,9 +33,9 @@ export const ENVIRONMENT_OPTIONS = [
  * Single shared environment matcher.
  * Records without an environment (null/undefined/"") appear ONLY under "All".
  */
-export function matchesEnvironmentFilter(record, selectedEnvironment = "All") {
+export function matchesEnvironmentFilter(record, selectedEnvironment = "All", ciMap = {}) {
   if (!selectedEnvironment || selectedEnvironment === "All") return true;
-  const env = resolveRecordEnvironment(record);
+  const env = resolveRecordEnvironment(record, ciMap);
   if (!env) return false;
   return env === selectedEnvironment;
 }
@@ -49,12 +47,13 @@ export function filterByGlobalScope(
   records = [],
   selectedLocationIds = [],
   descendantsById = null,
-  selectedEnvironment = "All"
+  selectedEnvironment = "All",
+  ciMap = {}
 ) {
   return records.filter(
     (rec) =>
-      matchesLocationFilter(rec, selectedLocationIds, descendantsById) &&
-      matchesEnvironmentFilter(rec, selectedEnvironment)
+      matchesLocationFilter(rec, selectedLocationIds, descendantsById, ciMap) &&
+      matchesEnvironmentFilter(rec, selectedEnvironment, ciMap)
   );
 }
 
@@ -122,12 +121,12 @@ export function getLocationsForTenant() {
  * 2. Otherwise fall back to linked CI's `locationId`.
  * 3. Missing / unknown => null (Unassigned).
  */
-export function resolveRecordLocationId(record) {
+export function resolveRecordLocationId(record, ciMap = {}) {
   if (!record) return null;
   if (Object.prototype.hasOwnProperty.call(record, "locationId") && record.locationId !== undefined) {
     return record.locationId || null;
   }
-  const ci = record.ciId ? CI_MAP[record.ciId] : null;
+  const ci = record.ciId ? ciMap[record.ciId] : null;
   return ci?.locationId || null;
 }
 
@@ -136,12 +135,12 @@ export function resolveRecordLocationId(record) {
  * 1. If record already has its own `environment` (not undefined), keep it.
  * 2. Otherwise inherit strictly from linked CI's `environment` (null if none).
  */
-export function resolveRecordEnvironment(record) {
+export function resolveRecordEnvironment(record, ciMap = {}) {
   if (!record) return null;
   if (Object.prototype.hasOwnProperty.call(record, "environment") && record.environment !== undefined) {
     return record.environment || null;
   }
-  const ci = record.ciId ? CI_MAP[record.ciId] : null;
+  const ci = record.ciId ? ciMap[record.ciId] : null;
   return ci?.environment || null;
 }
 

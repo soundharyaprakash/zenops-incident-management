@@ -6,8 +6,8 @@ import { generateSeedIncidents } from "@/data/incidents";
 import { DEFAULT_PRIORITY_MATRIX } from "@/lib/rules/calcPriority";
 import { CATEGORY_TREE, ON_HOLD_REASONS } from "@/data/services";
 import { MONITORING_ALERTS } from "@/data/alerts";
-import { CI_MAP } from "@/data/cis";
 import { USER_MAP } from "@/data/users";
+import { readCmdbSnapshot } from "@/lib/cmdb/cmdbBridge";
 import {
   formatIncidentNumber,
   migrateIncidentV2ToV3,
@@ -20,6 +20,7 @@ import { migrateStoreV5ToV6 } from "@/lib/migrations/v5ToV6";
 import { migrateStoreV6ToV7 } from "@/lib/migrations/v6ToV7";
 import { migrateStoreV7ToV8 } from "@/lib/migrations/v7ToV8";
 import { migrateStoreV8ToV9 } from "@/lib/migrations/v8ToV9";
+import { migrateStoreV9ToV10 } from "@/lib/migrations/v9ToV10";
 import {
   MAX_SYSTEM_AUDIT_ENTRIES,
   appendAuditEntry,
@@ -51,10 +52,11 @@ import {
  */
 export function ensureLocationAndEnvironment(record) {
   if (!record || typeof record !== "object") return record;
-  const ci = record.ciId ? CI_MAP[record.ciId] : null;
   const hasLoc = Object.prototype.hasOwnProperty.call(record, "locationId") && record.locationId !== undefined;
   const hasEnv = Object.prototype.hasOwnProperty.call(record, "environment") && record.environment !== undefined;
   if (hasLoc && hasEnv) return record;
+  const ciMap = readCmdbSnapshot().ciMap;
+  const ci = record.ciId ? ciMap[record.ciId] : null;
   return {
     ...record,
     locationId: hasLoc ? record.locationId : (ci?.locationId ?? null),
@@ -459,7 +461,7 @@ export const useIncidentStore = create(
     },
     {
       name: "zenops-incident-store-v1",
-      version: 9,
+      version: 10,
       migrate: (persistedState) => {
         if (!persistedState || typeof persistedState !== "object") return persistedState;
         const withLocEnv = {
@@ -488,7 +490,8 @@ export const useIncidentStore = create(
         const v6 = migrateStoreV5ToV6(v5);
         const v7 = migrateStoreV6ToV7(v6);
         const v8 = migrateStoreV7ToV8(v7);
-        return migrateStoreV8ToV9(v8);
+        const v9 = migrateStoreV8ToV9(v8);
+        return migrateStoreV9ToV10(v9);
       },
       storage: createJSONStorage(() => safeStorage),
       partialize: (state) => ({

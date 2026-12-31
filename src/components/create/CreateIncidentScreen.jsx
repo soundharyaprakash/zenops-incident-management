@@ -7,6 +7,7 @@ import { useForm } from "react-hook-form";
 import { Button } from "@/components/ui/button";
 import { TooltipProvider } from "@/components/ui/primitives";
 import { useIncidentStore } from "@/store/useIncidentStore";
+import { useCmdbData } from "@/components/providers/CmdbDataProvider";
 import { calcPriority } from "@/lib/rules/calcPriority";
 import { resolveAssignmentGroup } from "@/lib/rules/routing";
 import {
@@ -14,8 +15,6 @@ import {
   getAiCategorization,
   getBusinessServices,
   getChannels,
-  getCiMap,
-  getCis,
   getCreateAssistSuggestions,
   getGroups,
   getIncidentTypes,
@@ -33,8 +32,7 @@ export function CreateIncidentScreen() {
   const SERVICE_MAP = getServiceMap();
   const CHANNELS = getChannels();
   const INCIDENT_TYPES = getIncidentTypes();
-  const CIS = getCis();
-  const CI_MAP = getCiMap();
+  const { status: cmdbStatus, cis: CIS, ciMap: CI_MAP } = useCmdbData();
   const GROUPS = getGroups();
 
   const router = useRouter();
@@ -60,9 +58,9 @@ export function CreateIncidentScreen() {
       subcategory: "Email",
       businessServiceId: "svc-mail",
       serviceOffering: "Outlook Desktop Client",
-      ciId: "ci-exchange-01",
-      locationId: CI_MAP["ci-exchange-01"]?.locationId ?? "",
-      environment: CI_MAP["ci-exchange-01"]?.environment ?? "",
+      ciId: "",
+      locationId: "",
+      environment: "",
       impact: 2,
       urgency: 2,
       priorityOverridden: false,
@@ -98,7 +96,7 @@ export function CreateIncidentScreen() {
   const [userTouchedLocation, setUserTouchedLocation] = useState(false);
   const [userTouchedEnv, setUserTouchedEnv] = useState(false);
   const [userTouchedGroup, setUserTouchedGroup] = useState(false);
-  const [routingHint, setRoutingHint] = useState("Routed by: CI support group");
+  const [routingHint, setRoutingHint] = useState("Routed by: Business Service Default");
   const [attachments, setAttachments] = useState([]);
 
   useEffect(() => {
@@ -264,11 +262,14 @@ export function CreateIncidentScreen() {
               attachments={attachments}
               setAttachments={setAttachments}
               USERS={USERS}
+              USER_MAP={USER_MAP}
               BUSINESS_SERVICES={BUSINESS_SERVICES}
               SERVICE_MAP={SERVICE_MAP}
               CHANNELS={CHANNELS}
               INCIDENT_TYPES={INCIDENT_TYPES}
               CIS={CIS}
+              selectedCi={selectedCi}
+              cmdbStatus={cmdbStatus}
               GROUPS={GROUPS}
               onCiChange={handleCiChange}
               onUserTouchLocation={() => setUserTouchedLocation(true)}

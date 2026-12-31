@@ -11,6 +11,7 @@ export function DetailSidebarRight({
   incident,
   caller,
   ci,
+  cmdbStatus,
   isRequester,
   USER_MAP,
   GROUP_MAP,
@@ -50,18 +51,24 @@ export function DetailSidebarRight({
               </span>
             )}
           </div>
-          {incident.ciId && !ci ? (
+          {cmdbStatus === "missing" ? (
+            <div className="rounded border border-dashed border-border bg-surface-2 p-2.5 text-[11px] text-text-muted">
+              Open CMDB first to load CIs
+            </div>
+          ) : incident.ciId && !ci ? (
             <div className="rounded border border-warning-border bg-warning-bg/30 p-2.5 text-[11px] text-warning">
-              Linked CI <span className="font-mono font-semibold">{incident.ciId}</span> was not found in the CMDB (missing or deleted).
+              CI not found — linked CI <span className="font-mono font-semibold">{incident.ciId}</span> was not found in the CMDB (missing or deleted).
             </div>
           ) : (
             <>
               <CiChip ciId={incident.ciId} />
               {ci && (
                 <div className="grid grid-cols-2 gap-1.5 text-[11px] text-text-muted">
-                  <div>Owner: <span className="text-text">{USER_MAP[ci.ownerId]?.name || "—"}</span></div>
-                  <div>Group: <span className="text-text">{GROUP_MAP[ci.supportGroupId]?.name || "—"}</span></div>
-                  <div>Criticality: <span className="text-text">{ci.environment === "Production" ? "Tier 1 (High)" : "Tier 2"}</span></div>
+                  <div>Owner: <span className="text-text">{USER_MAP[ci.ownerId]?.name || ci.ownerName || "—"}</span></div>
+                  <div>Group: <span className="text-text">{GROUP_MAP[ci.supportGroupId]?.name || ci.supportGroupName || "—"}</span></div>
+                  <div>Criticality: <span className="text-text">{ci.businessCriticality || (ci.environment === "Production" ? "Tier 1 (High)" : "Tier 2")}</span></div>
+                  <div>Status: <span className="text-text">{ci.operationalStatus || "—"}</span></div>
+                  <div>Environment: <span className="text-text">{ci.environment || "—"}</span></div>
                   <div>Impacted: <span className="text-text">{SERVICE_MAP[ci.businessServiceId]?.name || "—"}</span></div>
                 </div>
               )}

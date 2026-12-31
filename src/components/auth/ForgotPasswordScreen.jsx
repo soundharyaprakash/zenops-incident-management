@@ -82,13 +82,13 @@ export function ForgotPasswordScreen() {
         </Button>
 
         <div className="text-center pt-1">
-          <Link
+          <a
             href="/login"
             className="inline-flex items-center gap-1.5 text-xs text-text-muted hover:text-text-default"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             Back to sign in
-          </Link>
+          </a>
         </div>
       </form>
     </AuthLayout>

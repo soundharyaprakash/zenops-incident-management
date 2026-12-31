@@ -1,4 +1,5 @@
 import { calcPriority } from "@/lib/rules/calcPriority";
+import { mapLegacyCiId } from "@/lib/cmdb/cmdbBridge";
 import { CIS } from "./cis";
 import { GROUPS } from "./groups";
 import { BUSINESS_SERVICES, CATEGORY_TREE, CHANNELS, INCIDENT_TYPES, ON_HOLD_REASONS, RESOLUTION_CODES } from "./services";
@@ -1119,6 +1120,7 @@ export function generateSeedIncidents(nowMs = Date.now()) {
 
     return {
       ...inc,
+      ciId: inc.ciId ? mapLegacyCiId(inc.ciId) : inc.ciId,
       ciName: ci?.name || "—",
       ciClass: ci?.class || "Unknown",
       serviceId: inc.businessServiceId,

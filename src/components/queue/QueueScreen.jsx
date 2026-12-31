@@ -28,9 +28,9 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useIncidentStore } from "@/store/useIncidentStore";
+import { useCmdbData } from "@/components/providers/CmdbDataProvider";
 import {
   addJournalEntry,
-  getCiMap,
   getGroupMap,
   getGroups,
   getServiceMap,
@@ -55,7 +55,7 @@ function IncidentQueueContent() {
   const GROUP_MAP = getGroupMap();
   const GROUPS = getGroups();
   const SERVICE_MAP = getServiceMap();
-  const CI_MAP = getCiMap();
+  const { ciMap: CI_MAP } = useCmdbData();
 
   const { formatDateTime, formatDateKey, timezone } = useTimezone();
   const { selectedLocationIds, selectedEnvironment, isScopeActive, locationTree } = useLocationFilter();
@@ -184,7 +184,8 @@ function IncidentQueueContent() {
         res.items,
         selectedLocationIds,
         locationTree.descendantsById,
-        selectedEnvironment
+        selectedEnvironment,
+        CI_MAP
       );
       if (filters.date) {
         scoped = scoped.filter(
@@ -196,7 +197,19 @@ function IncidentQueueContent() {
     } finally {
       setLoading(false);
     }
-  }, [filters, selectedLocationIds, selectedEnvironment, locationTree.descendantsById, formatDateKey, timezone]);
+  }, [filters, selectedLocationIds, selectedEnvironment, locationTree.descendantsById, CI_MAP, formatDateKey, timezone]);
+
+  const handleVisibleRowsChange = useCallback((nextRows) => {
+    setPageItems((prev) => {
+      if (
+        prev.length === nextRows.length &&
+        prev.every((row, idx) => row?.id === nextRows[idx]?.id)
+      ) {
+        return prev;
+      }
+      return nextRows;
+    });
+  }, []);
 
   useEffect(() => {
     loadData();
@@ -666,7 +679,7 @@ function IncidentQueueContent() {
               onPageChange={handlePageChange}
               pageSize={pageSize}
               onPageSizeChange={handlePageSizeChange}
-              onVisibleRowsChange={setPageItems}
+              onVisibleRowsChange={handleVisibleRowsChange}
               onRowClick={(inc) => router.push(`/incidents/${inc.id}`)}
               getRowClassName={(inc) =>
                 inc.isMajor ? "border-l-[3px] border-l-danger" : ""

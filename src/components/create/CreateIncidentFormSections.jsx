@@ -39,11 +39,14 @@ export function CreateIncidentFormSections({
   attachments,
   setAttachments,
   USERS,
+  USER_MAP,
   BUSINESS_SERVICES,
   SERVICE_MAP,
   CHANNELS,
   INCIDENT_TYPES,
   CIS,
+  selectedCi,
+  cmdbStatus,
   GROUPS,
   onCiChange,
   onUserTouchLocation,
@@ -266,12 +269,54 @@ export function CreateIncidentFormSections({
           <ReferencePicker
             value={ciId}
             onChange={onCiChange}
+            placeholder={
+              cmdbStatus === "missing"
+                ? "Open CMDB first to load CIs"
+                : "Select configuration item..."
+            }
+            emptyText={
+              cmdbStatus === "missing"
+                ? "Open CMDB first to load CIs"
+                : "No matching records"
+            }
             items={CIS.map((c) => ({
               id: c.id,
               label: c.name,
               sublabel: `${c.class} · ${c.environment || "No Env"} · Trust ${c.trustScore}%`,
             }))}
           />
+          {cmdbStatus === "missing" && (
+            <p className="mt-1 text-[11px] text-text-muted">
+              Open CMDB first to load CIs
+            </p>
+          )}
+          {cmdbStatus === "ready" && ciId && !selectedCi && (
+            <p className="mt-1 text-[11px] text-warning">
+              CI not found
+            </p>
+          )}
+          {selectedCi && (
+            <div className="mt-2 grid grid-cols-1 sm:grid-cols-3 gap-2 rounded-md border border-border bg-surface-2 px-3 py-2 text-xs">
+              <div className="min-w-0">
+                <div className="text-[11px] text-text-muted">CI Owner</div>
+                <div className="truncate font-medium text-text">
+                  {USER_MAP?.[selectedCi.ownerId]?.name || selectedCi.ownerName || "—"}
+                </div>
+              </div>
+              <div className="min-w-0">
+                <div className="text-[11px] text-text-muted">Business Criticality</div>
+                <div className="truncate font-medium text-text">
+                  {selectedCi.businessCriticality || "—"}
+                </div>
+              </div>
+              <div className="min-w-0">
+                <div className="text-[11px] text-text-muted">Operational Status</div>
+                <div className="truncate font-medium text-text">
+                  {selectedCi.operationalStatus || "—"}
+                </div>
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">

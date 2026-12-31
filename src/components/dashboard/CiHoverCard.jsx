@@ -13,7 +13,7 @@ import { formatRelativeTime } from "@/utils";
  * Keyboard & hover-friendly CI metadata popover card.
  */
 export function CiHoverCard({ ci, openCount = 0, lastIncidentAt, problemId }) {
-  const group = GROUP_MAP[ci.supportGroupId]?.name || "—";
+  const group = GROUP_MAP[ci.supportGroupId]?.name || ci.supportGroupName || "—";
   const svc = SERVICE_MAP[ci.businessServiceId];
 
   return (
@@ -33,13 +33,13 @@ export function CiHoverCard({ ci, openCount = 0, lastIncidentAt, problemId }) {
         </div>
         <div className="grid grid-cols-2 gap-y-1 gap-x-2 text-[11px]">
           <span className="text-text-muted">Environment</span>
-          <span className="text-text-default font-medium">{ci.environment}</span>
+          <span className="text-text-default font-medium">{ci.environment || "—"}</span>
           <span className="text-text-muted">Owning group</span>
           <span className="text-text-default font-medium">{group}</span>
           <span className="text-text-muted">Service</span>
           <span className="text-text-default font-medium truncate">{svc?.name || "—"}</span>
           <span className="text-text-muted">Criticality</span>
-          <span className="text-text-default font-medium truncate">{svc?.criticality || "Standard"}</span>
+          <span className="text-text-default font-medium truncate">{ci.businessCriticality || svc?.criticality || "Standard"}</span>
           <span className="text-text-muted">Open incidents</span>
           <span className="font-mono text-text-default">{openCount}</span>
           <span className="text-text-muted">Last incident</span>

@@ -4,8 +4,6 @@ import {
   USERS,
   GROUP_MAP,
   GROUPS,
-  CI_MAP,
-  CIS,
   BUSINESS_SERVICES,
   SERVICE_MAP,
   CATEGORY_TREE,
@@ -18,6 +16,7 @@ import {
   MONITORING_ALERTS,
   EVENT_RULES,
 } from "@/data";
+import { readCmdbSnapshot } from "@/lib/cmdb/cmdbBridge";
 import {
   calcPriority,
   normalizePriority,
@@ -85,9 +84,10 @@ export async function listIncidents({
 
   if (filters.search) {
     const q = filters.search.toLowerCase();
+    const liveCiMap = readCmdbSnapshot().ciMap;
     list = list.filter((inc) => {
       const caller = USER_MAP[inc.callerId]?.name?.toLowerCase() || "";
-      const ci = CI_MAP[inc.ciId]?.name?.toLowerCase() || "";
+      const ci = liveCiMap[inc.ciId]?.name?.toLowerCase() || "";
       const svc = SERVICE_MAP[inc.businessServiceId]?.name?.toLowerCase() || "";
       return (
         inc.id.toLowerCase().includes(q) ||
@@ -210,7 +210,8 @@ export async function createIncident(payload) {
 
   const category = payload.category || "Software";
   const subcategory = payload.subcategory || "Email";
-  const ciObj = payload.ciId ? CI_MAP[payload.ciId] : null;
+  const liveCiMap = readCmdbSnapshot().ciMap;
+  const ciObj = payload.ciId ? liveCiMap[payload.ciId] : null;
   const serviceObj = payload.businessServiceId ? SERVICE_MAP[payload.businessServiceId] : null;
 
   // Always resolve assignment group via routing engine (manual selection wins)
@@ -1122,8 +1123,9 @@ export async function simulateAlertIntake(rawAlert = {}) {
   const nowIso = new Date(nowMs).toISOString();
 
   // CI lookup by hostname (fallback to explicit ciId if provided)
+  const { cis: liveCis, ciMap: liveCiMap } = readCmdbSnapshot();
   const matchedCi =
-    (alert.ciId ? CI_MAP[alert.ciId] : null) || lookupCiByHostname(CIS, alert.hostname);
+    (alert.ciId ? liveCiMap[alert.ciId] : null) || lookupCiByHostname(liveCis, alert.hostname);
   const businessServiceId =
     alert.businessServiceId || matchedCi?.businessServiceId || "svc-banking";
 
@@ -1683,10 +1685,10 @@ export function getUserMap() {
   return USER_MAP;
 }
 export function getCis() {
-  return CIS;
+  return readCmdbSnapshot().cis;
 }
 export function getCiMap() {
-  return CI_MAP;
+  return readCmdbSnapshot().ciMap;
 }
 export function getEventRules() {
   return EVENT_RULES;

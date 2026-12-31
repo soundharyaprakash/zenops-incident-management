@@ -10,14 +10,14 @@ import { SlaTimer } from "@/components/itsm/SlaTimer";
 import { RecordId } from "@/components/itsm/RecordId";
 import { Button } from "@/components/ui/button";
 import { useIncidentStore } from "@/store/useIncidentStore";
+import { useCmdbData } from "@/components/providers/CmdbDataProvider";
 import { useTimezone } from "@/components/providers/TimezoneProvider";
 import { filterIncidentForRole, isRequesterRole } from "@/lib/rules/rbacRules";
-import { getCiMap, getGroupMap, getServiceMap, getUserMap } from "@/services/incident-service";
+import { getGroupMap, getServiceMap, getUserMap } from "@/services/incident-service";
 
 const USER_MAP = getUserMap();
 const SERVICE_MAP = getServiceMap();
 const GROUP_MAP = getGroupMap();
-const CI_MAP = getCiMap();
 import { cn, formatRelativeTime } from "@/utils";
 
 const PreviewContext = createContext(null);
@@ -28,6 +28,7 @@ const PreviewContext = createContext(null);
  */
 function IncidentPreviewBody({ incidentId, onClose, compactClose = false }) {
   const { formatDateTime } = useTimezone();
+  const { ciMap: CI_MAP } = useCmdbData();
   const rawIncident = useIncidentStore((s) =>
     s.incidents.find((i) => i.id === incidentId) || null
   );

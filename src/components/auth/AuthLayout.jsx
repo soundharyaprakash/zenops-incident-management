@@ -52,10 +52,7 @@ export function AuthLayout({ children, title, subtitle }) {
           <div className="flex items-center justify-between gap-3">
             <a href="/login" aria-label="ZenOps Incident Management" className="inline-flex items-center shrink-0">
               <BrandLogo surface="dark" heightClass="h-10" />
-            </a>
-            <span className="inline-flex items-center rounded-full border border-[#01B5F9]/35 bg-[#01B5F9]/10 px-2.5 py-0.5 text-[11px] font-medium text-[#7CE7FF]">
-              Enterprise Incident Management
-            </span>
+            </Link>
           </div>
 
           <div className="space-y-2">

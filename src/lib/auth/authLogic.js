@@ -7,6 +7,28 @@ export const MAX_LOGIN_ATTEMPTS = 5;
 export const LOGIN_LOCK_MS = 5 * 60_000; // 5 minutes
 export const OTP_TTL_MS = 5 * 60_000; // 5 minutes
 export const MAX_OTP_ATTEMPTS = 5;
+export const OTP_PURPOSES = {
+  RESET: "reset",
+  SIGNUP: "signup",
+};
+export const APPROVAL_STATUSES = {
+  PENDING: "pending",
+  APPROVED: "approved",
+  REJECTED: "rejected",
+};
+export const ALLOWED_SIGNUP_EMAIL_DOMAIN = "zendev.example";
+
+export const DEPARTMENTS = [
+  "IT",
+  "Engineering",
+  "Finance",
+  "HR",
+  "Operations",
+  "Sales",
+  "Customer Support",
+  "Security",
+  "Other",
+];
 
 /* Compact pure-JS SHA-256 (FIPS 180-4) for synchronous salted hashing in browser & Node */
 function rightRotate(value, amount) {
@@ -107,20 +129,91 @@ export function verifySaltedPasswordHash(password, storedHash) {
   return sha256Hex(`${salt}:${String(password)}`) === expectedDigest;
 }
 
+export function isAllowedSignupEmail(email = "", domain = ALLOWED_SIGNUP_EMAIL_DOMAIN) {
+  const normalized = String(email || "").trim().toLowerCase();
+  const expected = String(domain || "").trim().toLowerCase();
+  if (!normalized || !normalized.includes("@") || !expected) return false;
+  const parts = normalized.split("@");
+  return parts.length === 2 && parts[0].length > 0 && parts[1] === expected;
+}
+
+export function isAccountVerified(account) {
+  return Boolean(account && account.verified !== false);
+}
+
+export function isAccountApproved(account) {
+  if (!account) return false;
+  const status = account.approvalStatus;
+  if (status === APPROVAL_STATUSES.PENDING || status === APPROVAL_STATUSES.REJECTED) {
+    return false;
+  }
+  return true;
+}
+
+export function isAccountEnabled(account) {
+  return Boolean(account && account.enabled !== false);
+}
+
+export function isAccountActiveAdmin(account) {
+  return Boolean(
+    account &&
+      account.role === "Admin" &&
+      isAccountVerified(account) &&
+      isAccountApproved(account) &&
+      isAccountEnabled(account)
+  );
+}
+
+export function countActiveAdmins(accounts = []) {
+  return (Array.isArray(accounts) ? accounts : []).filter(isAccountActiveAdmin).length;
+}
+
+export function canUpdateAccountRole(accounts = [], targetEmail = "", nextRole = "") {
+  const key = String(targetEmail || "").trim().toLowerCase();
+  const target = (Array.isArray(accounts) ? accounts : []).find(
+    (a) => String(a?.email || "").trim().toLowerCase() === key
+  );
+  if (!target) return { ok: false, error: "Account not found." };
+  if (isAccountActiveAdmin(target) && nextRole !== "Admin" && countActiveAdmins(accounts) <= 1) {
+    return { ok: false, error: "Cannot demote the last active Admin." };
+  }
+  return { ok: true };
+}
+
+export function canDisableAccount(accounts = [], targetEmail = "") {
+  const key = String(targetEmail || "").trim().toLowerCase();
+  const target = (Array.isArray(accounts) ? accounts : []).find(
+    (a) => String(a?.email || "").trim().toLowerCase() === key
+  );
+  if (!target) return { ok: false, error: "Account not found." };
+  if (isAccountActiveAdmin(target) && countActiveAdmins(accounts) <= 1) {
+    return { ok: false, error: "Cannot disable the last active Admin." };
+  }
+  return { ok: true };
+}
+
 /**
  * Migrate any plain-text `{ password }` accounts to salted `{ passwordHash }`.
  * Never keeps `password` on the returned records.
+ * Existing accounts without explicit flags are treated as verified, approved, and enabled.
  */
 export function migrateAccountsToHashed(accounts = []) {
   let changed = false;
   const migrated = (Array.isArray(accounts) ? accounts : []).map((acct) => {
     if (!acct || typeof acct !== "object") return acct;
-    if (acct.passwordHash && !("password" in acct)) return acct;
+    const needsHash = !acct.passwordHash || "password" in acct;
+    const needsVerified = typeof acct.verified !== "boolean";
+    const needsApproval = !acct.approvalStatus;
+    const needsEnabled = typeof acct.enabled !== "boolean";
+    if (!needsHash && !needsVerified && !needsApproval && !needsEnabled) return acct;
     changed = true;
     const { password, ...rest } = acct;
     return {
       ...rest,
       passwordHash: rest.passwordHash || createSaltedPasswordHash(password || ""),
+      verified: typeof rest.verified === "boolean" ? rest.verified : true,
+      approvalStatus: rest.approvalStatus || APPROVAL_STATUSES.APPROVED,
+      enabled: typeof rest.enabled === "boolean" ? rest.enabled : true,
     };
   });
   return { accounts: migrated, changed };
@@ -169,10 +262,11 @@ export function clearLoginFailures(lockMap = {}, email = "") {
   return next;
 }
 
-/* OTP reset lifecycle (5 min expiry, 5 attempts, one use) */
-export function createResetRecord(email, otp, nowMs = Date.now()) {
+/* OTP lifecycle (5 min expiry, 5 attempts, one use, purpose-isolated) */
+export function createOtpRecord(email, otp, purpose = OTP_PURPOSES.RESET, nowMs = Date.now()) {
   return {
     email: String(email || "").trim().toLowerCase(),
+    purpose: purpose === OTP_PURPOSES.SIGNUP ? OTP_PURPOSES.SIGNUP : OTP_PURPOSES.RESET,
     otpHash: createSaltedPasswordHash(otp),
     demoOtp: otp,
     expiresAt: nowMs + OTP_TTL_MS,
@@ -183,9 +277,25 @@ export function createResetRecord(email, otp, nowMs = Date.now()) {
   };
 }
 
-export function verifyResetOtpRecord(record, code, nowMs = Date.now()) {
+export function createResetRecord(email, otp, nowMs = Date.now()) {
+  return createOtpRecord(email, otp, OTP_PURPOSES.RESET, nowMs);
+}
+
+export function createSignupOtpRecord(email, otp, nowMs = Date.now()) {
+  return createOtpRecord(email, otp, OTP_PURPOSES.SIGNUP, nowMs);
+}
+
+function verifyOtpRecordForPurpose(record, code, expectedPurpose, nowMs = Date.now()) {
   if (!record || record.used) {
-    return { ok: false, error: "Reset session expired or already used. Request a new code.", record };
+    return { ok: false, error: "Verification session expired or already used. Request a new code.", record };
+  }
+  const actualPurpose = record.purpose || OTP_PURPOSES.RESET;
+  if (actualPurpose !== expectedPurpose) {
+    return {
+      ok: false,
+      error: "This verification code cannot be used for this action. Request a new code.",
+      record,
+    };
   }
   if (nowMs > record.expiresAt) {
     return { ok: false, error: "Verification code expired (5-minute limit). Please resend.", record };
@@ -208,8 +318,17 @@ export function verifyResetOtpRecord(record, code, nowMs = Date.now()) {
   return { ok: true, record: { ...record, verified: true } };
 }
 
+export function verifyResetOtpRecord(record, code, nowMs = Date.now()) {
+  return verifyOtpRecordForPurpose(record, code, OTP_PURPOSES.RESET, nowMs);
+}
+
+export function verifySignupOtpRecord(record, code, nowMs = Date.now()) {
+  return verifyOtpRecordForPurpose(record, code, OTP_PURPOSES.SIGNUP, nowMs);
+}
+
 export function canAccessResetPassword(record, nowMs = Date.now()) {
   if (!record || record.used || !record.verified) return false;
+  if (record.purpose && record.purpose !== OTP_PURPOSES.RESET) return false;
   return nowMs <= record.expiresAt;
 }
 

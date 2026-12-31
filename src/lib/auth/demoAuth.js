@@ -1,20 +1,34 @@
 "use client";
 
 import {
+  ALLOWED_SIGNUP_EMAIL_DOMAIN,
+  APPROVAL_STATUSES,
+  DEPARTMENTS,
+  canDisableAccount,
+  canUpdateAccountRole,
   clearLoginFailures,
   canAccessResetPassword,
   createResetRecord,
   createSaltedPasswordHash,
+  createSignupOtpRecord,
   getLoginLockStatus,
+  isAccountApproved,
+  isAccountEnabled,
+  isAccountVerified,
+  isAllowedSignupEmail,
   migrateAccountsToHashed,
   recordLoginFailure,
   verifyResetOtpRecord,
   verifySaltedPasswordHash,
+  verifySignupOtpRecord,
 } from "./authLogic";
+
+export { ALLOWED_SIGNUP_EMAIL_DOMAIN, APPROVAL_STATUSES, DEPARTMENTS, isAllowedSignupEmail };
 
 const ACCOUNTS_KEY = "zenops_demo_auth_accounts_v1";
 const SESSION_KEY = "zenops_demo_auth_session_v1";
 const RESET_KEY = "zenops_demo_auth_reset_v1";
+const SIGNUP_OTP_KEY = "zenops_demo_auth_signup_otp_v1";
 const LOCK_KEY = "zenops_demo_auth_locks_v1";
 
 /**
@@ -111,12 +125,15 @@ function ensureStoredAccounts() {
     const seeded = DEMO_ACCOUNTS.map(({ password, ...rest }) => ({
       ...rest,
       passwordHash: createSaltedPasswordHash(password),
+      verified: true,
+      approvalStatus: APPROVAL_STATUSES.APPROVED,
+      enabled: true,
     }));
     writeJson(ACCOUNTS_KEY, seeded);
     return seeded;
   }
 
-  // Migrate any plain-text stored passwords immediately
+  // Migrate any plain-text stored passwords immediately (existing accounts default to verified, approved, enabled)
   const { accounts: migrated, changed } = migrateAccountsToHashed(raw);
 
   // Ensure all default demo accounts exist in the hashed store
@@ -126,7 +143,13 @@ function ensureStoredAccounts() {
     const key = demo.email.toLowerCase();
     if (!byEmail.has(key)) {
       const { password, ...rest } = demo;
-      byEmail.set(key, { ...rest, passwordHash: createSaltedPasswordHash(password) });
+      byEmail.set(key, {
+        ...rest,
+        passwordHash: createSaltedPasswordHash(password),
+        verified: true,
+        approvalStatus: APPROVAL_STATUSES.APPROVED,
+        enabled: true,
+      });
       added = true;
     }
   }
@@ -175,13 +198,57 @@ export function verifyDemoCredentials(email, password) {
     };
   }
 
+  if (!isAccountEnabled(account)) {
+    return {
+      ok: false,
+      disabled: true,
+      email: account.email,
+      error: "Your account has been disabled by an Admin.",
+    };
+  }
+
+  if (!isAccountVerified(account)) {
+    return {
+      ok: false,
+      unverified: true,
+      email: account.email,
+      error: "Please verify your email address before signing in.",
+    };
+  }
+
+  if (!isAccountApproved(account)) {
+    const rejected = account.approvalStatus === APPROVAL_STATUSES.REJECTED;
+    return {
+      ok: false,
+      pendingApproval: !rejected,
+      rejected,
+      email: account.email,
+      error: rejected
+        ? "Your signup request was rejected by an Admin."
+        : "Your account is waiting for Admin approval.",
+    };
+  }
+
   writeJson(LOCK_KEY, clearLoginFailures(locks, normalized));
   const { passwordHash, ...safeAccount } = account;
   return { ok: true, account: safeAccount };
 }
 
-export function registerDemoAccount({ name, email, password }) {
+export function registerDemoAccount({ name, email, department, phone = "", password, acceptedTerms = false }) {
   const normalized = String(email || "").trim().toLowerCase();
+  if (!isAllowedSignupEmail(normalized)) {
+    return {
+      ok: false,
+      error: `Please use your company email ending in @${ALLOWED_SIGNUP_EMAIL_DOMAIN}.`,
+    };
+  }
+  const dept = String(department || "").trim();
+  if (!dept) {
+    return { ok: false, error: "Please select your department." };
+  }
+  if (!acceptedTerms) {
+    return { ok: false, error: "Please accept the Terms to create an account." };
+  }
   const existingList = getAllAccounts();
   if (existingList.some((a) => a.email.toLowerCase() === normalized)) {
     return { ok: false, error: "An account with this work email already exists." };
@@ -192,12 +259,119 @@ export function registerDemoAccount({ name, email, password }) {
     label: "Requester (Portal)",
     name: String(name || "").trim(),
     email: normalized,
+    department: dept,
+    phone: String(phone || "").trim(),
+    acceptedTerms: true,
+    verified: false,
+    approvalStatus: APPROVAL_STATUSES.PENDING,
+    enabled: true,
     passwordHash: createSaltedPasswordHash(password),
     createdAt: new Date().toISOString(),
   };
   writeJson(ACCOUNTS_KEY, [...existingList, newAccount]);
+  const verification = startSignupVerification(normalized);
   const { passwordHash, ...safeAccount } = newAccount;
+  return { ok: true, account: safeAccount, verification };
+}
+
+export function startSignupVerification(email) {
+  const normalized = String(email || "").trim().toLowerCase();
+  const otp = String(Math.floor(100000 + Math.random() * 900000));
+  const record = createSignupOtpRecord(normalized, otp);
+  writeJson(SIGNUP_OTP_KEY, record);
+  return { email: record.email, otp, purpose: record.purpose, expiresAt: record.expiresAt };
+}
+
+export function getSignupOtpState() {
+  return readJson(SIGNUP_OTP_KEY, null);
+}
+
+export function verifySignupOtp(code) {
+  const record = getSignupOtpState();
+  const res = verifySignupOtpRecord(record, code);
+  if (!res.ok) {
+    if (res.record) writeJson(SIGNUP_OTP_KEY, res.record);
+    return res;
+  }
+
+  const accounts = getAllAccounts();
+  const normalized = res.record.email.toLowerCase();
+  const idx = accounts.findIndex((a) => a.email.toLowerCase() === normalized);
+  if (idx < 0) {
+    return { ok: false, error: "Account not found. Please sign up again." };
+  }
+  accounts[idx] = { ...accounts[idx], verified: true };
+  writeJson(ACCOUNTS_KEY, accounts);
+
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.removeItem(SIGNUP_OTP_KEY);
+    } catch {
+      // ignore
+    }
+  }
+  const { passwordHash, ...safeAccount } = accounts[idx];
   return { ok: true, account: safeAccount };
+}
+
+export function updateAccountProfile({ email, name, phone = "", department = "" }) {
+  const accounts = getAllAccounts();
+  const normalized = String(email || "").trim().toLowerCase();
+  const idx = accounts.findIndex((a) => a.email.toLowerCase() === normalized);
+  if (idx < 0) return { ok: false, error: "Account not found." };
+  const cleanName = String(name || "").trim();
+  if (!cleanName) return { ok: false, error: "Name cannot be empty." };
+  const cleanDept = String(department || "").trim();
+  const cleanPhone = String(phone || "").trim();
+
+  const prev = {
+    name: accounts[idx].name,
+    phone: accounts[idx].phone || "",
+    department: accounts[idx].department || "",
+  };
+  accounts[idx] = {
+    ...accounts[idx],
+    name: cleanName,
+    phone: cleanPhone,
+    department: cleanDept,
+  };
+  writeJson(ACCOUNTS_KEY, accounts);
+
+  const session = readJson(SESSION_KEY, null);
+  if (session && session.email.toLowerCase() === normalized) {
+    writeJson(SESSION_KEY, { ...session, name: cleanName });
+  }
+  const { passwordHash, ...safeAccount } = accounts[idx];
+  return { ok: true, account: safeAccount, prev };
+}
+
+export function changeAccountPassword({ email, currentPassword, newPassword }) {
+  const accounts = getAllAccounts();
+  const normalized = String(email || "").trim().toLowerCase();
+  const idx = accounts.findIndex((a) => a.email.toLowerCase() === normalized);
+  if (idx < 0) return { ok: false, error: "Account not found." };
+  if (!verifySaltedPasswordHash(currentPassword, accounts[idx].passwordHash)) {
+    return { ok: false, error: "Current password is incorrect." };
+  }
+  const strength = evaluatePasswordStrength(newPassword);
+  if (!strength.isValid) {
+    return { ok: false, error: "New password must meet at least 4 rules including 8+ characters." };
+  }
+  accounts[idx] = {
+    ...accounts[idx],
+    passwordHash: createSaltedPasswordHash(newPassword),
+  };
+  writeJson(ACCOUNTS_KEY, accounts);
+  return { ok: true };
+}
+
+export function extendAuthSession() {
+  const session = readJson(SESSION_KEY, null);
+  if (!session || !session.email) return null;
+  const expiresAt = Date.now() + (session.remember ? 30 : 1) * 86400_000;
+  const next = { ...session, expiresAt };
+  writeJson(SESSION_KEY, next);
+  return next;
 }
 
 export function saveAuthSession(account, remember = false) {
@@ -212,6 +386,68 @@ export function saveAuthSession(account, remember = false) {
   });
 }
 
+export function listSafeAccounts() {
+  return getAllAccounts().map(({ passwordHash, ...rest }) => rest);
+}
+
+export function approveAccount(email) {
+  const accounts = getAllAccounts();
+  const normalized = String(email || "").trim().toLowerCase();
+  const idx = accounts.findIndex((a) => a.email.toLowerCase() === normalized);
+  if (idx < 0) return { ok: false, error: "Account not found." };
+  const prev = accounts[idx].approvalStatus || APPROVAL_STATUSES.APPROVED;
+  accounts[idx] = { ...accounts[idx], approvalStatus: APPROVAL_STATUSES.APPROVED };
+  writeJson(ACCOUNTS_KEY, accounts);
+  const { passwordHash, ...safeAccount } = accounts[idx];
+  return { ok: true, account: safeAccount, oldValue: prev, newValue: APPROVAL_STATUSES.APPROVED };
+}
+
+export function rejectAccount(email) {
+  const accounts = getAllAccounts();
+  const normalized = String(email || "").trim().toLowerCase();
+  const idx = accounts.findIndex((a) => a.email.toLowerCase() === normalized);
+  if (idx < 0) return { ok: false, error: "Account not found." };
+  const prev = accounts[idx].approvalStatus || APPROVAL_STATUSES.APPROVED;
+  accounts[idx] = { ...accounts[idx], approvalStatus: APPROVAL_STATUSES.REJECTED };
+  writeJson(ACCOUNTS_KEY, accounts);
+  const { passwordHash, ...safeAccount } = accounts[idx];
+  return { ok: true, account: safeAccount, oldValue: prev, newValue: APPROVAL_STATUSES.REJECTED };
+}
+
+export function updateAccountRole(email, nextRole) {
+  const accounts = getAllAccounts();
+  const normalized = String(email || "").trim().toLowerCase();
+  const guard = canUpdateAccountRole(accounts, normalized, nextRole);
+  if (!guard.ok) return guard;
+  const idx = accounts.findIndex((a) => a.email.toLowerCase() === normalized);
+  const prev = accounts[idx].role;
+  accounts[idx] = { ...accounts[idx], role: nextRole, label: nextRole };
+  writeJson(ACCOUNTS_KEY, accounts);
+  const { passwordHash, ...safeAccount } = accounts[idx];
+  return { ok: true, account: safeAccount, oldValue: prev, newValue: nextRole };
+}
+
+export function setAccountEnabled(email, enabled) {
+  const accounts = getAllAccounts();
+  const normalized = String(email || "").trim().toLowerCase();
+  if (!enabled) {
+    const guard = canDisableAccount(accounts, normalized);
+    if (!guard.ok) return guard;
+  }
+  const idx = accounts.findIndex((a) => a.email.toLowerCase() === normalized);
+  if (idx < 0) return { ok: false, error: "Account not found." };
+  const prev = accounts[idx].enabled !== false ? "enabled" : "disabled";
+  accounts[idx] = { ...accounts[idx], enabled: Boolean(enabled) };
+  writeJson(ACCOUNTS_KEY, accounts);
+  const { passwordHash, ...safeAccount } = accounts[idx];
+  return {
+    ok: true,
+    account: safeAccount,
+    oldValue: prev,
+    newValue: enabled ? "enabled" : "disabled",
+  };
+}
+
 export function getAuthSession() {
   const session = readJson(SESSION_KEY, null);
   if (!session || !session.email) return null;
@@ -219,7 +455,13 @@ export function getAuthSession() {
     clearAuthSession();
     return null;
   }
-  return session;
+  // If an Admin disabled or rejected the account, sign out immediately
+  const acct = getAllAccounts().find((a) => a.email.toLowerCase() === session.email.toLowerCase());
+  if (acct && (!isAccountEnabled(acct) || !isAccountApproved(acct))) {
+    clearAuthSession();
+    return null;
+  }
+  return acct ? { ...session, name: acct.name, role: acct.role } : session;
 }
 
 export function clearAuthSession() {

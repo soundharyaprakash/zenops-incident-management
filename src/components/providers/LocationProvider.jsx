@@ -298,7 +298,7 @@ export function useLocationFilter() {
       isRecordInScope: () => true,
       scopedIncidents: incidents,
       scopedAlerts: [],
-      triggerLabel: "All Locations",
+      triggerLabel: "All locations",
       triggerTooltip: "Showing all locations",
     };
   }

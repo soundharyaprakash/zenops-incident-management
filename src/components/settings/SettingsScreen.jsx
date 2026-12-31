@@ -17,6 +17,7 @@ import { RoutingTab } from "./RoutingTab";
 import { NotificationsTab } from "./NotificationsTab";
 import { LifecycleTab } from "./LifecycleTab";
 import { DangerZoneTab } from "./DangerZoneTab";
+import { UsersTab } from "./UsersTab";
 
 const SETTINGS_TABS = [
   { id: "matrix", label: "Priority Matrix" },
@@ -25,6 +26,7 @@ const SETTINGS_TABS = [
   { id: "routing", label: "Routing Rules" },
   { id: "notifications", label: "Notifications" },
   { id: "lifecycle", label: "Auto-Close & On-Hold" },
+  { id: "users", label: "Users", adminOnly: true },
   { id: "danger", label: "Danger Zone" },
 ];
 
@@ -79,7 +81,7 @@ export function SettingsScreen() {
           aria-label="Settings sections"
           className="rounded-lg border border-border bg-surface p-1.5 space-y-0.5"
         >
-          {SETTINGS_TABS.map((t) => (
+          {SETTINGS_TABS.filter((t) => !t.adminOnly || currentRole === "Admin").map((t) => (
             <button
               key={t.id}
               type="button"
@@ -139,6 +141,8 @@ export function SettingsScreen() {
               pushToast={pushToast}
             />
           )}
+
+          {activeTab === "users" && currentRole === "Admin" && <UsersTab />}
 
           {activeTab === "danger" && (
             <DangerZoneTab onRequestReset={() => setResetOpen(true)} />

@@ -61,6 +61,8 @@ export function RepeatOffenders({ offenders = [], loading = false }) {
             return (
               <div
                 key={ci.id}
+                data-copilot-entity="ci"
+                data-copilot-id={ci.id}
                 className="flex items-center justify-between gap-3 py-2.5 border-b border-border/60"
               >
                 <div className="flex items-center gap-2 min-w-0">

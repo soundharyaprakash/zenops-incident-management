@@ -26,7 +26,7 @@ import { SourceChips } from "./SourceChips";
 import { useTimezone } from "@/components/providers/TimezoneProvider";
 import { cn } from "@/utils";
 
-export function CopilotPanel() {
+export function CopilotPanel({ anchor = null }) {
   const { formatDateTime } = useTimezone();
   const formatMsgTime = (iso) => formatDateTime(iso, { includeAbbreviation: true });
   const {
@@ -116,6 +116,27 @@ export function CopilotPanel() {
 
   if (!isOpen) return null;
 
+  // Compute safe desktop/tablet positioning next to the robot (mobile stays inset-3)
+  const panelStyle = {};
+  if (anchor && typeof window !== "undefined" && window.innerWidth >= 640) {
+    const side = anchor.side === "left" ? "left" : "right";
+    const maxH = Math.min(640, Math.max(360, window.innerHeight - 96));
+    const preferredBottom = (anchor.bottomOffset ?? 24) + 106;
+    const clampedBottom = Math.max(
+      16,
+      Math.min(preferredBottom, window.innerHeight - maxH - 16)
+    );
+    panelStyle.bottom = `${Math.round(clampedBottom)}px`;
+    panelStyle.height = `${Math.round(maxH)}px`;
+    if (side === "left") {
+      panelStyle.left = "20px";
+      panelStyle.right = "auto";
+    } else {
+      panelStyle.right = "20px";
+      panelStyle.left = "auto";
+    }
+  }
+
   return (
     <div
       id="zenops-copilot-dialog"
@@ -123,8 +144,10 @@ export function CopilotPanel() {
       role="dialog"
       aria-modal="false"
       aria-label="ZenOps Copilot AI Assistant"
+      style={panelStyle}
       className={cn(
-        "fixed z-[70] flex flex-col bg-surface text-text-default rounded-2xl border border-border-strong dark:ring-1 dark:ring-white/10 shadow-xl overflow-hidden origin-bottom-right animate-copilot-panel-in no-print",
+        "fixed z-[70] flex flex-col bg-surface text-text-default rounded-2xl border border-border-strong dark:ring-1 dark:ring-white/10 shadow-xl overflow-hidden animate-copilot-panel-in no-print",
+        anchor?.side === "left" ? "origin-bottom-left" : "origin-bottom-right",
         "inset-3 w-auto h-auto",
         "sm:inset-auto sm:bottom-[96px] sm:right-[24px] sm:w-[400px] sm:h-[min(640px,calc(100vh-120px))]"
       )}

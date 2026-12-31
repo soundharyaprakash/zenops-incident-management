@@ -1,39 +1,44 @@
 "use client";
 
-import React, { useMemo } from "react";
-import { MapPin } from "lucide-react";
+import React, { useMemo, useState } from "react";
+import { Globe, MapPin } from "lucide-react";
+import { IncidentCommandMapModal } from "@/components/itsm/IncidentCommandMapModal";
 import { computeSlaStatus } from "@/lib/rules/slaEngine";
 import {
   getLocationLabel,
-  resolveRecordLocationId,
+  isActiveIncident,
+  resolveRecordLocationIds,
   LOCATION_UNASSIGNED_ID,
 } from "@/lib/location/locations";
 import { formatEnInNumber } from "./dashboardUtils";
 import { cn } from "@/utils";
 
 /**
- * Incidents by Location cards grouped strictly by `locationId` using the location tree names,
- * so counts always match the header Location Picker.
+ * Incidents by Location cards grouped strictly by `locationId` (plus affected CIs)
+ * using location tree names, so open counts always match the header Location Picker.
  */
 export function IncidentsByLocation({ incidents = [], nowMs, loading = false }) {
+  const [mapOpen, setMapOpen] = useState(false);
   const locationRows = useMemo(() => {
     const map = {};
     incidents.forEach((inc) => {
-      const resolvedId = resolveRecordLocationId(inc);
-      const key = resolvedId || LOCATION_UNASSIGNED_ID;
-      const label = getLocationLabel(key);
-      if (!map[key]) {
-        map[key] = { locationId: key, location: label, total: 0, open: 0, p1p2: 0, breached: 0 };
-      }
-      map[key].total += 1;
-      const isOpen = !["Resolved", "Closed", "Cancelled"].includes(inc.state);
-      if (isOpen) {
-        map[key].open += 1;
-        if (inc.priority <= 2) map[key].p1p2 += 1;
-        if (computeSlaStatus(inc.slaResolution, nowMs).isBreached) {
-          map[key].breached += 1;
+      const resolvedIds = resolveRecordLocationIds(inc);
+      const keys = resolvedIds.length > 0 ? resolvedIds : [LOCATION_UNASSIGNED_ID];
+      const isOpen = isActiveIncident(inc);
+      const isBreached = isOpen && computeSlaStatus(inc.slaResolution, nowMs).isBreached;
+
+      keys.forEach((key) => {
+        const label = getLocationLabel(key);
+        if (!map[key]) {
+          map[key] = { locationId: key, location: label, total: 0, open: 0, p1p2: 0, breached: 0 };
         }
-      }
+        map[key].total += 1;
+        if (isOpen) {
+          map[key].open += 1;
+          if (inc.priority <= 2) map[key].p1p2 += 1;
+          if (isBreached) map[key].breached += 1;
+        }
+      });
     });
     return Object.values(map).sort((a, b) => b.open - a.open || b.total - a.total);
   }, [incidents, nowMs]);
@@ -57,7 +62,18 @@ export function IncidentsByLocation({ incidents = [], nowMs, loading = false }) 
   }
 
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch">
+    <div className="space-y-3">
+      <div className="flex justify-end">
+        <button
+          type="button"
+          onClick={() => setMapOpen(true)}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-semibold text-primary hover:bg-selected transition-colors cursor-pointer"
+        >
+          <Globe className="h-3.5 w-3.5" />
+          Open Command Map
+        </button>
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch">
       {locationRows.map((row) => (
         <div
           key={row.locationId}
@@ -104,6 +120,8 @@ export function IncidentsByLocation({ incidents = [], nowMs, loading = false }) 
           </div>
         </div>
       ))}
+      </div>
+      <IncidentCommandMapModal open={mapOpen} onOpenChange={setMapOpen} />
     </div>
   );
 }

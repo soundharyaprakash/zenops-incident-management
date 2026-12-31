@@ -54,6 +54,9 @@ const MemoTableRow = React.memo(function MemoTableRow({
   return (
     <tr
       data-row-id={row.original?.id}
+      {...(typeof row.original?.id === "string" && /^INC-\d{6}$/.test(row.original.id)
+        ? { "data-copilot-entity": "incident", "data-copilot-id": row.original.id }
+        : {})}
       style={{ height: rowHeight }}
       onClick={() => onRowClick?.(row.original)}
       onMouseEnter={(e) => {

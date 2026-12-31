@@ -3,14 +3,16 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, Eye, EyeOff, Loader2 } from "lucide-react";
+import { CheckCircle2, Eye, EyeOff, Loader2, ShieldAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useIncidentStore } from "@/store/useIncidentStore";
 import {
+  ALLOWED_SIGNUP_EMAIL_DOMAIN,
+  DEPARTMENTS,
   evaluatePasswordStrength,
+  isAllowedSignupEmail,
   registerDemoAccount,
-  saveAuthSession,
 } from "@/lib/auth/demoAuth";
 import { recordAuditEvent } from "@/services/incident-service";
 import { AuthLayout } from "./AuthLayout";
@@ -18,18 +20,29 @@ import { PasswordStrength } from "./PasswordStrength";
 
 export function SignupScreen() {
   const router = useRouter();
-  const setSessionUser = useIncidentStore((s) => s.setSessionUser);
   const pushToast = useIncidentStore((s) => s.pushToast);
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
+  const [department, setDepartment] = useState("");
+  const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [capsLockOn, setCapsLockOn] = useState(false);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("idle"); // idle | loading | success
 
   const strength = evaluatePasswordStrength(password);
+  const hasConfirm = confirm.length > 0;
+  const passwordsMatch = hasConfirm && password === confirm;
+
+  const handleCapsLock = (e) => {
+    if (typeof e.getModifierState === "function") {
+      setCapsLockOn(e.getModifierState("CapsLock"));
+    }
+  };
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -38,8 +51,12 @@ export function SignupScreen() {
       setError("Please enter your full name.");
       return;
     }
-    if (!email.trim() || !email.includes("@")) {
-      setError("Please enter a valid work email.");
+    if (!isAllowedSignupEmail(email)) {
+      setError(`Please use your company email ending in @${ALLOWED_SIGNUP_EMAIL_DOMAIN}.`);
+      return;
+    }
+    if (!department.trim()) {
+      setError("Please select your department.");
       return;
     }
     if (!strength.isValid) {
@@ -50,36 +67,45 @@ export function SignupScreen() {
       setError("Passwords do not match.");
       return;
     }
+    if (!acceptedTerms) {
+      setError("Please accept the Terms to continue.");
+      return;
+    }
 
     setStatus("loading");
     setTimeout(() => {
-      const res = registerDemoAccount({ name, email, password });
+      const res = registerDemoAccount({
+        name,
+        email,
+        department,
+        phone,
+        password,
+        acceptedTerms,
+      });
       if (!res.ok) {
         setStatus("idle");
         setError(res.error);
         return;
       }
-      saveAuthSession(res.account, true);
-      setSessionUser(res.account);
       recordAuditEvent({
         actorId: res.account.userId,
         actorName: res.account.name,
         role: "Requester",
-        action: "auth.login",
+        action: "auth.signup",
         targetType: "system",
         targetId: "session",
-        field: "signup",
+        field: "verification",
         oldValue: "—",
-        newValue: `Account created & signed in (${res.account.email})`,
+        newValue: `Account created pending OTP verification (${res.account.email}, ${res.account.department})`,
         source: "ui",
       });
       setStatus("success");
       pushToast({
-        title: "Account created",
-        description: "Welcome to ZenOps Self-Service Portal.",
+        title: "Verify your email",
+        description: "Enter the 6-digit code to activate your account.",
         variant: "success",
       });
-      setTimeout(() => router.push("/portal"), 450);
+      setTimeout(() => router.push("/verify-otp?flow=signup"), 400);
     }, 350);
   };
 
@@ -88,7 +114,7 @@ export function SignupScreen() {
       title="Create your account"
       subtitle="Start reporting and tracking IT issues in seconds."
     >
-      <form onSubmit={handleSubmit} className="space-y-3" noValidate>
+      <form onSubmit={handleSubmit} className="space-y-2.5" noValidate>
         <div>
           <label htmlFor="signup-name" className="block text-xs font-medium text-text-secondary mb-1">
             Full name
@@ -120,9 +146,53 @@ export function SignupScreen() {
               setEmail(e.target.value);
               if (error) setError("");
             }}
-            placeholder="ananya@company.com"
+            placeholder={`ananya@${ALLOWED_SIGNUP_EMAIL_DOMAIN}`}
             className="h-9 text-sm lg:text-xs"
           />
+        </div>
+
+        {/* Department (required) + Phone (optional) side by side */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div>
+            <label htmlFor="signup-department" className="block text-xs font-medium text-text-secondary mb-1">
+              Department <span className="text-danger">*</span>
+            </label>
+            <select
+              id="signup-department"
+              required
+              value={department}
+              onChange={(e) => {
+                setDepartment(e.target.value);
+                if (error) setError("");
+              }}
+              className="h-9 w-full rounded-md border border-border bg-surface px-2.5 text-sm lg:text-xs text-text-default outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-primary/25"
+            >
+              <option value="">Select department</option>
+              {DEPARTMENTS.map((dept) => (
+                <option key={dept} value={dept}>
+                  {dept}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor="signup-phone" className="block text-xs font-medium text-text-secondary mb-1">
+              Phone <span className="text-text-muted font-normal">(optional)</span>
+            </label>
+            <Input
+              id="signup-phone"
+              type="tel"
+              autoComplete="tel"
+              value={phone}
+              onChange={(e) => {
+                setPhone(e.target.value);
+                if (error) setError("");
+              }}
+              placeholder="+91 98765 43210"
+              className="h-9 text-sm lg:text-xs"
+            />
+          </div>
         </div>
 
         <div>
@@ -135,6 +205,9 @@ export function SignupScreen() {
               type={showPassword ? "text" : "password"}
               autoComplete="new-password"
               value={password}
+              onKeyDown={handleCapsLock}
+              onKeyUp={handleCapsLock}
+              onBlur={() => setCapsLockOn(false)}
               onChange={(e) => {
                 setPassword(e.target.value);
                 if (error) setError("");
@@ -151,6 +224,12 @@ export function SignupScreen() {
               {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
             </button>
           </div>
+          {capsLockOn && (
+            <p className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-warning">
+              <ShieldAlert className="h-3 w-3 shrink-0" />
+              Caps Lock is on
+            </p>
+          )}
         </div>
 
         <PasswordStrength password={password} />
@@ -164,6 +243,9 @@ export function SignupScreen() {
             type={showPassword ? "text" : "password"}
             autoComplete="new-password"
             value={confirm}
+            onKeyDown={handleCapsLock}
+            onKeyUp={handleCapsLock}
+            onBlur={() => setCapsLockOn(false)}
             onChange={(e) => {
               setConfirm(e.target.value);
               if (error) setError("");
@@ -171,7 +253,44 @@ export function SignupScreen() {
             placeholder="Re-enter password"
             className="h-9 text-sm lg:text-xs"
           />
+          {hasConfirm && (
+            <p
+              className={`mt-1 text-[11px] font-medium ${
+                passwordsMatch ? "text-success" : "text-danger"
+              }`}
+            >
+              {passwordsMatch ? "Passwords match" : "Passwords do not match"}
+            </p>
+          )}
         </div>
+
+        <label
+          htmlFor="signup-terms"
+          className="flex items-start gap-2 pt-0.5 text-xs text-text-secondary cursor-pointer select-none"
+        >
+          <input
+            id="signup-terms"
+            type="checkbox"
+            checked={acceptedTerms}
+            onChange={(e) => {
+              setAcceptedTerms(e.target.checked);
+              if (error) setError("");
+            }}
+            className="mt-0.5 h-3.5 w-3.5 rounded border-border text-primary focus:ring-primary cursor-pointer"
+          />
+          <span>
+            I accept the{" "}
+            <Link
+              href="/terms"
+              target="_blank"
+              className="text-primary font-medium hover:underline"
+              onClick={(e) => e.stopPropagation()}
+            >
+              Terms
+            </Link>{" "}
+            and acknowledge my account is created as a Requester.
+          </span>
+        </label>
 
         {error && (
           <div role="alert" className="rounded-md border border-danger-border bg-danger-bg px-3 py-2 text-xs text-danger font-medium">
@@ -190,7 +309,7 @@ export function SignupScreen() {
           {status === "loading"
             ? "Creating account…"
             : status === "success"
-            ? "Account created"
+            ? "Verify your email…"
             : "Create account"}
         </Button>
 
